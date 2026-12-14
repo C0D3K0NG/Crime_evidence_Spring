@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (e) — EC2 kit Phase C: KNOWN_GAPS F, tickable EC2 checklist, cost note
+- **Did:** KNOWN_GAPS section F (EC2-unverified items, each linked to its closing check); TEST_CHECKLIST "EC2 — run on the instance" (R1-R13, V1-V13); runbook section 9 (costs, Free plan end 9 June 2027).
+- **Left:** the owner runs `git push -u origin main`, then the runbook on EC2, ticking R/V rows with pasted output; close KNOWN_GAPS F rows as they pass.
+- **Broken:** nothing known; the whole kit is unproven on EC2 until R4/R5 pass.
+- **Watch out for:** leaving the instance running 24/7 (~$75-80/month) can use up the credits and close the account early; download a `--full` backup before mid-May 2027.
+
 ## 2026-12-14 (d) — EC2 kit: m7i-flex.large, CA password decision, Phase B (Vercel + live smoke test)
 - **Did:** switched to m7i-flex.large (D-096); `adminpw` kept as an accepted risk (D-097, KNOWN_GAPS B); runbook section 5 (Vercel, CORS, smoke test V1-V13, D-098); EC2-L.16/17 pass.
 - **Left:** Phase C (KNOWN_GAPS EC2 items, TEST_CHECKLIST "EC2 — run on the instance" with V1-V13, cost note); the owner pushes and runs the runbook.

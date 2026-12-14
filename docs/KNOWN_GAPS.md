@@ -2,7 +2,7 @@
 
 **Purpose.** An honest list of what is NOT tested, NOT built, or only partly true, so the report and the demo claim nothing that
 was not done (FEATURE_LIST.md: "keep an honest split so nothing is claimed that is not built"). Every entry names where the detail
-lives. Last updated 2026-09-22 (Phase 3 and Phase 4 both complete: G3, H1-H4, A6 all built, verified live and owner-approved). Update this file whenever a gap is closed or a new one is found; never delete an
+lives. Last updated 2026-12-14 (section F: EC2 deployment, unverified until run on the instance); before that 2026-09-22 (Phase 3 and Phase 4 both complete: G3, H1-H4, A6 all built, verified live and owner-approved). Update this file whenever a gap is closed or a new one is found; never delete an
 entry silently, mark it resolved with the date.
 
 ## A. Deliberately left UNTESTED (owner decision 2026-09-22)
@@ -100,6 +100,29 @@ Phase 3 specifics, all found while building it:
 - **Custody events show opaque user ids;** only the Phase 2 write txIds were individually looked up in the peers' ledger (qscc), not each Phase 3 step.
 - **No automated real-PostgreSQL test:** the case bug found live (docs/bugs/case-lead-change-unique-violation.md) is exactly what mocked
   repositories cannot show; live scripts cover it, CI does not.
+
+## F. EC2 deployment: unverified until it runs on the instance (added 2026-12-14)
+
+The deployment kit (`deploy/`, D-090..D-098) was rehearsed only locally (TEST_CHECKLIST EC2-L.1-17): an Ubuntu 22.04
+container for `vm-setup.sh`, and WSL as root against the existing local Fabric network for the rest. Until the owner
+runs the runbook on EC2 and ticks TEST_CHECKLIST "EC2 — run on the instance", the following is **not known to work**.
+Each row is closed by the R- or V-check named.
+
+| Not yet verified | Why it could differ from the local rehearsal | Closed by |
+|---|---|---|
+| `fabric-up.sh` end to end on a fresh host (network, channel, chaincode 1.3, registrar, enrollment) | never run from scratch locally (it refuses an existing network; a second Fabric would not fit the local disk) | R4 |
+| The checkpoint write and signer check on EC2 | local only | R5 |
+| systemd boot and shutdown (`blockevidence.service`, `boot.sh`, `stop-all.sh`) on a real stop/start | WSL is not booted by systemd the same way; only `systemd-analyze verify` and a manual run were done | R8, R10 |
+| IMDSv2 and the real DuckDNS update, DNS propagation | tested against fake stand-ins only | R3, R10 |
+| The Let's Encrypt certificate for `<name>.duckdns.org` | locally Caddy used its own internal CA | R8 |
+| Security group plus Docker's 127.0.0.1 default bind: only 22/80/443 reachable from outside | `daemon.json` was written in a container without systemd; never applied to a real daemon | R7 |
+| Swap file and `vm.swappiness` | skipped inside the test container | R2 |
+| Memory headroom of the whole stack on 8 GiB | measured nowhere; Docker Desktop here has 4 GB | R9 |
+| The real client IP in the audit log through Docker's port publishing and Caddy | locally the client is the host itself | V11 |
+| The live frontend (Vercel build, CORS from the production domain, the V1-V11 workflow in a browser) | only a local `next build` and local preflights | V1-V11 |
+| `reset-all.sh` and `chaincode-upgrade.sh` past their typed confirmations | destructive / irreversible, so deliberately stopped at the confirmation locally | not planned; run only when needed, with a fresh backup |
+| Restoring from a backup (runbook section 8) | never rehearsed anywhere | not planned before the demo; stated as a gap in the report |
+| m7i-flex.large launching under the Free plan in ap-south-1 | AWS docs list it as eligible; not observed | R1 |
 
 ## E. What was verified vs what was not (for the report's honesty statement)
 

@@ -131,3 +131,22 @@ CORS preflight 200/403).
 - The Vercel build on Vercel's own infrastructure.
 - The real client IP in the audit log (V11).
 
+## Phase C: report-facing docs
+
+- **KNOWN_GAPS section F:** every item that is still unverified until EC2, each with why the local rehearsal could
+  differ and the check that closes it. The CA `adminpw` accepted risk is in section B.
+- **TEST_CHECKLIST "EC2 — run on the instance":** a tickable owner checklist with commands and pass criteria:
+  - R1-R6: launch, setup, DuckDNS, fabric-up, checkpoint write, first backup.
+  - R7-R10: exposure, certificate and service, memory, stop/start cycle.
+  - R11 plus V1-V13: CORS and the live smoke test.
+  - R12-R13: full backup, redeploy.
+
+  Every row asks for pasted output, per CLAUDE.md. The exposure check R7 was added because the "only 22/80/443"
+  claim rests on two layers (the security group and Docker's 127.0.0.1 default bind), and neither was observable
+  locally.
+- **Runbook section 9: cost and the end of the Free plan.** It covers what is billed while running versus stopped,
+  rough monthly figures (approximate third-party ap-south-1 prices, labelled as such, with the console pages as the
+  source of truth), the warning that 24/7 running can use up the credits and close the account early, and a 9 June 2027
+  checklist (full backup downloaded, keep the key, token and results, then upgrade or close, and clean up only the
+  `Project=BlockEvidence` resources).
+

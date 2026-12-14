@@ -3006,3 +3006,75 @@ Fixes made because of these runs:
 Local state afterwards: the Caddy container and volumes removed, test backups and copied secrets deleted, Fabric and
 the DR.8 stack running as before.
 
+## EC2 — run on the instance (owner, tickable; added 2026-12-14)
+
+Run on the real EC2 instance following `deploy/README.md`. **Tick only with the actual output pasted underneath**: the
+command, and what it printed, trimmed to the lines named in "Pass when". `$` = on the instance over SSH;
+`PS>` = PowerShell on the laptop. Every row closes a KNOWN_GAPS section F item. When all are ticked, mark section F
+resolved with the date.
+
+### Setup and FABRIC CHECKPOINT (runbook steps 1-3)
+
+- [ ] **R1 launch:** m7i-flex.large (or t3.large fallback, Credit Standard), Ubuntu 22.04 x86_64, 30 GiB gp3 encrypted,
+      IMDSv2 required + hop limit 1, `blockevidence-sg` only, tags `Project=BlockEvidence` on instance, volume, ENI,
+      SG, key pair; nothing of `whymatch` selected.
+      Pass when: `$ curl -s -H "X-aws-ec2-metadata-token: $(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/instance-type`
+      prints `m7i-flex.large`, and `$ lsb_release -ds; uname -m; df -h /` show 22.04, x86_64, ~29G.
+- [ ] **R2 vm-setup:** `$ sudo deploy/vm-setup.sh` exits 0; a second run says "already…/kept" everywhere.
+      Pass when: `$ free -h` shows `Swap: 4.0Gi`; `$ sudo cat /etc/docker/daemon.json` shows `"ip": "127.0.0.1"`;
+      `$ sudo stat -c '%a %U' /opt/blockevidence/.env` prints `600 root`.
+- [ ] **R3 DuckDNS:** `$ sudo deploy/duckdns-update.sh --wait-dns` prints `DuckDNS answered OK` and
+      `<name>.duckdns.org resolves to <ip>`; that ip = `$ curl -s https://checkip.amazonaws.com`.
+- [ ] **R4 fabric-up:** `$ sudo deploy/fabric-up.sh` ends with `=== FABRIC UP`; stage 8/8 prints ledger, wallet,
+      eventSync `UP`. Paste stages 1-8 (the `===` lines) and the total time.
+- [ ] **R5 checkpoint write:** `$ sudo deploy/smoke-ledger-write.sh` ends `CHECKPOINT WRITE PASSED`, with
+      `signer CN=<collector id> role=COLLECTOR`.
+- [ ] **R6 first backup on the laptop:** `$ sudo deploy/backup-identities.sh`, then the printed `scp` from PowerShell.
+      Pass when: `PS> (Get-Item .\blockevidence-*.tar).Length` matches the size the script printed; `tar -tf` on the laptop
+      lists `MANIFEST.txt identities.tar.gz fabric-crypto.tar.gz postgres.dump`.
+
+### Public HTTPS and the boot service (runbook step 4)
+
+- [ ] **R7 exposure:** only 22/80/443 are reachable from outside.
+      `$ sudo ss -ltnH | awk '{print $4}' | sort -u`: everything except `:22`, `:80`, `:443` is on `127.0.0.1` / `[::1]`
+      / `127.0.0.53` / `127.0.0.54` (the system resolver).
+      `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection <name>.duckdns.org -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`
+      prints `False` for every port; `PS> (Test-NetConnection <name>.duckdns.org -Port 443).TcpTestSucceeded` prints `True`.
+- [ ] **R8 service + certificate:** `$ sudo systemctl enable --now blockevidence` (after copying the unit), then
+      `$ systemctl is-active blockevidence` prints `active`, and `$ sudo deploy/health-check.sh --public` exits 0 with
+      `issuer=... Let's Encrypt` and a `notAfter` about 90 days out. A browser shows a valid padlock.
+- [ ] **R9 memory:** with everything up and idle: `$ free -h` and
+      `$ sudo docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'`. Paste both. Pass when "available"
+      is above ~1.5 GiB and swap used is below ~0.5 GiB. Repeat once during V4 (an upload) and note the peak.
+- [ ] **R10 stop/start cycle:** Stop the instance in the console, wait until *Stopped*, Start it. Note the old and new
+      public IP. Within 5 minutes of *Running*: `https://<name>.duckdns.org/actuator/health` is UP in the browser,
+      `$ journalctl -u blockevidence -b --no-pager | grep -E "===|FAILED|everything is up"` shows all 4 steps ok and
+      `everything is up`, and the ledger height is unchanged (the `fabric-restart` line in the journal).
+
+### Live site (runbook step 5: Vercel, CORS, smoke test)
+
+- [ ] **R11 CORS:** after editing `.env` and `$ sudo deploy/update.sh --no-pull`, the preflight from runbook 5.2 shows
+      `Access-Control-Allow-Origin: https://<project>.vercel.app`, and the same request with
+      `-H "Origin: https://example.com"` gives `403`.
+- [ ] **V1** landing page over https, no console errors
+- [ ] **V2** login goes to `https://<name>.duckdns.org/api/auth/login` → 200
+- [ ] **V3** case created (case number: ______)
+- [ ] **V4** evidence registered (id: EV-______)
+- [ ] **V5** Verify Integrity → VERIFIED
+- [ ] **V6** transfer requested to the forensic analyst
+- [ ] **V7** forensic analyst accepted; custodian changed
+- [ ] **V8** disposal requested (prosecutor)
+- [ ] **V9** disposal approved (judge) → DISPOSED, record still listed
+- [ ] **V10** chain-of-custody PDF downloaded, all events in order
+- [ ] **V11** audit log IP = your public IP (______), not `172.x`
+- [ ] **V12** 60 MB upload → `HTTP 413`
+- [ ] **V13** ADMIN health: status, ledger, wallet, eventSync all UP
+
+### Before the demo and before 9 June 2027
+
+- [ ] **R12 full backup on the laptop:** `$ sudo deploy/backup-identities.sh --full` exits 0, the system comes back
+      (`health-check.sh` exit 0 afterwards), the `.tar` is on the laptop with matching size, and `MANIFEST.txt` shows
+      the expected `ledger_height`.
+- [ ] **R13 redeploy path:** after any pushed commit, `$ sudo deploy/update.sh` exits 0 and Postgres/Fabric were not
+      restarted (`$ sudo docker ps --format '{{.Names}} {{.Status}}'`: their "Up" time is older than the backend's).
+

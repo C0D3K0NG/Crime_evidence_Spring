@@ -19,6 +19,7 @@ everywhere, for example `blockevidence`.
 | [6](#6-daily-use-stop-start-redeploy-back-up) | Daily use: stop, start, redeploy, back up | - |
 | [7](#7-troubleshooting) | Troubleshooting | - |
 | [8](#8-restore-from-a-backup-not-rehearsed) | Restore from a backup (not rehearsed) | - |
+| [9](#9-cost-credits-and-the-end-of-the-free-plan-9-june-2027) | Cost, credits, and the end of the Free plan (**9 June 2027**) | read once |
 
 **Never touch the other project in this account.** The EC2 instance named `whymatch` and everything that belongs to it
 (its security group, key pair, volumes and network interface) must not be selected, reused, modified, stopped or
@@ -438,7 +439,8 @@ Expected: `HTTP 413`. The limit is 50 MB per file (`UPLOAD_MAX_FILE_SIZE`). Noth
 refused upload. `HTTP 000` / connection reset instead of 413 means the connection was cut before the answer was read.
 Run it once more, and report it if it repeats.
 
-Write the results into `docs/TEST_CHECKLIST.md` → "EC2 — run on the instance" (V1-V13), with what you actually saw.
+Write the results into `docs/TEST_CHECKLIST.md` → "EC2 — run on the instance" (R1-R13, V1-V13), with what you
+actually saw. Each row there closes an item of `docs/KNOWN_GAPS.md` section F.
 
 ## 6. Daily use: stop, start, redeploy, back up
 
@@ -658,6 +660,56 @@ $ sudo deploy/fabric-restart.sh && sudo systemctl restart blockevidence
 The database must be restored **before** the backend's first start. Otherwise the seeder creates new users whose ids
 do not match the wallet. A hot backup (without `--full`) has no ledger volumes: it restores identities and the
 database, but not the ledger and not the evidence files.
+
+---
+
+## 9. Cost, credits and the end of the Free plan (9 June 2027)
+
+The account is on AWS's credit-based **Free plan**. Everything below is paid from the credits, not from a card. The plan
+**ends on 9 June 2027, or earlier if the credits run out**. When it ends, the account closes: AWS keeps its content for
+90 days, and you can upgrade to a paid plan within those 90 days. After that, everything is gone, including the ledger.
+
+### What draws on the credits
+
+The prices are approximate on-demand rates for ap-south-1 from third-party price lists, December 2026. The live
+figures are in the console: **Billing and Cost Management → Credits** (what is left) and **Bills** (what is used).
+
+| Item | While running | While stopped | About |
+|---|---|---|---|
+| m7i-flex.large compute | **yes**, per second | no | ~$0.10 per hour, ~$2.40 per 24 h |
+| Public IPv4 address (auto-assigned) | **yes** | no: the address is released on stop, which is why it changes on every start | $0.005 per hour |
+| 30 GiB gp3 root volume | **yes** | **yes**, the whole time, stopped or not | ~$2.70 per month |
+| Data transfer out | the first 100 GB/month are free; demo traffic and backup downloads stay far below | - | ~$0 |
+| DuckDNS, Let's Encrypt, Vercel Hobby | free | free | $0 |
+
+Not used, and kept that way:
+- **No Elastic IP:** an idle one is charged while the instance is stopped.
+- **No snapshots:** the backups go to your laptop instead.
+- **No load balancer or NAT gateway.**
+
+Rough budget:
+- **Stopped all month:** ~$2.70 (just the disk).
+- **4 hours a day, every day:** ~$12-15 a month.
+- **Left running 24/7:** ~$75-80 a month, which can **use up the credits within a couple of months and close the
+  account early.**
+
+**Stop the instance after every session** (section 6), and check Billing → Credits once a month.
+
+### Before 9 June 2027 (set a reminder for mid-May 2027)
+
+1. Start the instance and run `sudo deploy/backup-identities.sh --full`.
+2. Download the backup with the `scp` line it prints, and check that the size on your laptop matches.
+3. Also keep:
+   - `blockevidence-ec2.pem`
+   - your DuckDNS token
+   - the final `docs/TEST_CHECKLIST.md` with the EC2 results
+   - screenshots or a recording of the demo, if the report needs them
+4. Decide: upgrade the account to a paid plan, or let it close. If it closes, the instance, the disk and the ledger
+   on it are deleted for good; the `--full` backup is then the only copy (section 8 describes the restore, which has
+   never been rehearsed).
+5. If you won't need it any more, **Terminate** the instance yourself (turn off Termination protection first) and
+   delete `blockevidence-sg` and the `blockevidence-ec2` key pair. Check for the `Project=BlockEvidence` tag before
+   every delete, and **leave everything belonging to `whymatch` alone**.
 
 ---
 
