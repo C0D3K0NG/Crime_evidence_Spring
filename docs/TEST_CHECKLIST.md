@@ -2934,6 +2934,8 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.20 | committed file modes: every `deploy/*.sh` is 100755 in HEAD (`git ls-tree HEAD deploy/`), checked on the commit, not the index (docs/bugs/deploy-scripts-not-executable.md) | PASS: 13 x 100755 (after the fix; FAILED before: 13 x 100644 since 0f734b2) |
 | EC2-L.21 | existence checks have no false positive / negative: `bash deploy/tests/container-detection-test.sh --fake` (any machine) and `--real` (any daemon, read-only); `--real-create` on an EMPTY daemon (docs/bugs/fabric-up-preflight-false-positive.md). Run on the VM before a first `fabric-up.sh` | PASS 2026-12-14: --fake 25/25; --real 26/26 (local, Fabric present); --real-create 29/29 on empty Docker 29.10.2, where the old code reproduced the owner's 6 false positives |
 | EC2-L.4 (re-run) | the real fabric-up.sh preflight after the fix, on a host WITH a network | PASS: still refuses, lists all 12 items with states, nothing changed |
+| EC2-L.22 | backend image builds from a LINUX clone (ext4, git modes honoured), as on the VM, with mvnw 100755 and with mvnw forced to 644 (docs/bugs/mvnw-not-executable.md); no tracked script or shebang file is 100644 (`git ls-files -s`) | PASS: both builds exit 0 and produce the jar; before the fix: "./mvnw: Permission denied", exit 126 |
+| EC2-L.23 | `fabric-up.sh --resume-from` / `--check` on the local network: 5 refusals (N1-N5) and 3 passes (P1 check 5 read-only, P2 resume 6->8, P3 check 7); network/ledger/wallet fingerprints unchanged | PASS (only the org1 CA DB changes, by stage 7, as in a normal run) |
 | EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
@@ -3058,6 +3060,8 @@ resolved with the date.
 - [ ] **R3b detection test (before R4):** `$ bash deploy/tests/container-detection-test.sh --fake` and
       `$ sudo bash deploy/tests/container-detection-test.sh --real` both end `0 failed`; on the fresh VM `--real` must
       print `R3 this daemon has no Fabric objects` followed by `ok    fabric_leftovers`.
+- [ ] **R4a (only if R4 failed at stage 6, 7 or 8):** `$ sudo deploy/fabric-up.sh --check 5` (or the stage before the
+      failure) ends `CHECK PASSED`, then `$ sudo deploy/fabric-up.sh --resume-from <stage>` ends `=== FABRIC UP`.
 - [ ] **R4 fabric-up:** `$ sudo deploy/fabric-up.sh` ends with `=== FABRIC UP`; stage 8/8 prints ledger, wallet,
       eventSync `UP`. Paste stages 1-8 (the `===` lines) and the total time.
 - [ ] **R5 checkpoint write:** `$ sudo deploy/smoke-ledger-write.sh` ends `CHECKPOINT WRITE PASSED`, with

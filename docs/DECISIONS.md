@@ -1116,3 +1116,16 @@ read it. The `--wait-dns` check instead asks 1.1.1.1 for the delegation (`ns.clo
 and 8.8.8.8 to answer the new IP. No new dependency: curl, jq and dig were already installed by vm-setup.sh.
 Not handled, and recorded: the domain's paid renewal in about Dec 2027 (runbook section 9).
 
+## D-100 — fabric-up.sh --resume-from 6|7|8 with a two-part proof, instead of "reset-all and start over" (2026-12-14)
+
+On EC2 the first `fabric-up.sh` failed at stage 6 because of an image-build bug (docs/bugs/mvnw-not-executable.md),
+after stages 1-5 had created the network, channel, chaincode and CA identities. Rejected: `reset-all.sh` (it throws
+away a correct network, its CA identities and the channel for a failure that had nothing to do with them), and a
+per-stage marker file (one more piece of state that can lie or go stale). Chosen: resume allowed only from the stages
+that are safe to repeat (6 `compose build/up -d`, 7 `enroll_users.sh` which skips enrolled users, 8 read-only). It is
+gated by two independent kinds of evidence, both required: an earlier log reached stage N (the script's own fail-fast
+behaviour makes that a proof that 1..N-1 passed), and the live state those stages leave is present and consistent
+now (containers, channel membership, committed definition, files byte-identical to this network's crypto, modes).
+`--check N` exposes the proof alone, read-only, for the operator. Stage bodies are unchanged; a run without
+arguments behaves exactly as before.
+

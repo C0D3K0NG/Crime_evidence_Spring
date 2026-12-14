@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (h) — BUG fixed: mvnw not executable (EC2 stage 6 build) + fabric-up --resume-from/--check
+- **Did:** mvnw + 12 helper scripts → 100755 (mode only), Dockerfile `RUN chmod +x mvnw`; fabric-up.sh `--resume-from 6|7|8` (read-only proof of 1..N-1, then N..8 unchanged) and `--check N`; D-100, bug doc, EC2-L.22/23.
+- **Left:** owner pulls on the VM, `--check 5`, then `--resume-from 6` in tmux "be"; then smoke write + backup (FABRIC CHECKPOINT).
+- **Broken:** nothing known; stages 6-8 on the VM unproven until the resume passes.
+- **Watch out for:** every new script/executable committed from Windows needs `git update-index --chmod=+x` (core.fileMode=false); stage 7 always writes the org1 CA DB (registrar enrollment) — expected.
+
 ## 2026-12-14 (g) — BUG fixed: fabric-up preflight false positive on an empty Docker host (found on EC2)
 - **Did:** `docker inspect -f … || echo missing` returned "\nmissing" → exact-name helpers in lib.sh used by fabric-up/restart/reset/backup; new deploy/tests/container-detection-test.sh (fake 25/25, real 26/26, empty Docker 29 29/29); bug doc + EC2-L.21.
 - **Left:** owner pulls on the VM and re-runs fabric-up.sh in tmux "be"; then smoke write + first backup (FABRIC CHECKPOINT).
