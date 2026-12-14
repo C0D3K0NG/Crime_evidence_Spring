@@ -1,5 +1,14 @@
 # Rollback
 
+## Container/volume/network detection fix in deploy/ (fabric-up preflight false positive), written 2026-12-14 BEFORE the change
+
+**Revert target:** local tag `pre-detection-fix` (= origin/main `7b8a57a`). Touches `deploy/lib.sh` (container_state and new
+exact-name helpers), `fabric-up.sh` (preflight), `fabric-restart.sh`, `reset-all.sh`, `backup-identities.sh`, adds
+`deploy/tests/container-detection-test.sh`. Undo: `git revert` the fix commit; on the VM `git -C ~/blockevidence pull`
+after the revert. Nothing on the VM's disk or in Docker is changed by the fix itself.
+**Re-check after a rollback:** shellcheck on deploy/*.sh; note that the reverted code has the false positive again
+(fabric-up refuses on an empty host), so a rollback must not be pulled onto a VM that still needs `fabric-up.sh`.
+
 ## DuckDNS -> Cloudflare DNS for blockevidence.me, written 2026-12-14 BEFORE any change
 
 **Revert target:** local tag `pre-cloudflare-dns` (= the pushed `origin/main` before this change). The change renames
