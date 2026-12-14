@@ -4,6 +4,8 @@
 spring:
   application:
     name: blockevidence-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/blockevidence}
     username: ${DB_USER:blockevidence}
@@ -21,6 +23,10 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # N-03: stop accepting new requests on SIGTERM and let in-flight uploads / ledger submits finish (up to the
+  # lifecycle timeout below) before the context closes. Both are already Spring Boot 4's defaults; pinned here
+  # so the 30s that docker-compose.prod.yml's stop_grace_period (40s) is sized against cannot drift silently.
+  shutdown: graceful
   # S-06 / N-08 (docs/DEPLOYMENT_READINESS.md): the real client IP behind the reverse proxy, for A6's audit log
   # (AuditService, ApiAuthenticationEntryPoint, ApiAccessDeniedHandler all read request.getRemoteAddr()).
   # "native" installs Tomcat's RemoteIpValve, which rewrites remoteAddr/scheme from X-Forwarded-For/-Proto ONLY
