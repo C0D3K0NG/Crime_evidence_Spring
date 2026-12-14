@@ -1,5 +1,28 @@
 # Rollback
 
+## Fabric ports on 127.0.0.1 only: daemon.json default-network-opts + deploy/fabric-rebind.sh, written 2026-12-14 BEFORE running it
+
+**Revert target (code):** local tag `pre-port-binding-fix` (= `60b6120`, origin/main once pushed). Changes: `lib.sh`
+(DOCKER_DAEMON_JSON + exposure helpers), `vm-setup.sh` (writes it; no longer restarts Docker under running containers),
+`fabric-up.sh` (refuses to create fabric_test on a daemon without the loopback default), `health-check.sh` (exposure
+stage), new `fabric-rebind.sh` and `tests/exposure-test.sh`. Undo: `git revert` the fix commit.
+**The risky part is running fabric-rebind.sh** (locally for the test, then on the VM): it stops Fabric and removes the
+Fabric containers, chaincode containers, the backend container and the fabric_test network, then recreates them. It
+never removes a volume, organizations/ (crypto, CA sqlite DBs) or the wallet, and it takes a backup first
+(backup-identities.sh) and refuses to continue without one.
+- **If it fails before step 6** (nothing removed): `sudo deploy/fabric-restart.sh`, then `sudo systemctl restart
+  blockevidence` (VM) or `docker compose ... up -d backend` (local). The network is exactly as before.
+- **If it fails at/after step 6**: the volumes are still there. Recreate by hand: `cd $FSAMPLES/test-network &&
+  ./network.sh up -s leveldb` (existing crypto = only `docker compose up -d` on the same compose_* volumes), then
+  `docker compose -f compose/compose-ca.yaml -f /opt/blockevidence/ca-external-net.yaml up -d`, then
+  `sudo deploy/fabric-restart.sh` and the backend. Never `network.sh down` (C: only reset-all.sh).
+- **If a ledger volume or organizations/ were damaged** (should be impossible): `sudo deploy/reset-all.sh`, then
+  `fabric-up.sh`, then restore identities from the step-4 backup (deploy/README.md "restore").
+- **daemon.json:** the previous file is kept as `/etc/docker/daemon.json.bak.<epoch>`; copy it back and `systemctl
+  restart docker` to undo (then fabric-restart.sh).
+**Re-check after a rollback:** `peer channel getinfo -c crimechannel` height unchanged, `querycommitted` evidence 1.3
+seq 1, wallet entries count, `sudo deploy/health-check.sh`.
+
 ## mvnw executable + Dockerfile chmod + fabric-up.sh --resume-from/--check, written 2026-12-14 BEFORE the change
 
 **Revert target:** local tag `pre-mvnw-resume-fix` (= origin/main `6be5421`). Changes: git file modes (mvnw and 13
