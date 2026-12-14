@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (g) — BUG fixed: fabric-up preflight false positive on an empty Docker host (found on EC2)
+- **Did:** `docker inspect -f … || echo missing` returned "\nmissing" → exact-name helpers in lib.sh used by fabric-up/restart/reset/backup; new deploy/tests/container-detection-test.sh (fake 25/25, real 26/26, empty Docker 29 29/29); bug doc + EC2-L.21.
+- **Left:** owner pulls on the VM and re-runs fabric-up.sh in tmux "be"; then smoke write + first backup (FABRIC CHECKPOINT).
+- **Broken:** nothing known; fabric-up end to end on the VM is still unproven (R4).
+- **Watch out for:** test every refusing check on the host where it must NOT refuse; `wsl.exe -- bash -c '…$VAR…'` expands $VAR in an outer shell (use a script file).
+
 ## 2026-12-14 (f) — DNS switched from DuckDNS to blockevidence.me on Cloudflare (D-099)
 - **Did:** `deploy/dns-update.sh` (Cloudflare API, A record, DNS only, TTL 60, IMDSv2) replaces duckdns-update.sh; vm-setup/boot/unit/.env.example/runbook/checklists updated; EC2-L.18/19 pass (10 fake-API cases, shellcheck, unit, Caddy).
 - **Left:** owner pushes, then runs the runbook on EC2 (R1-R6 = Fabric checkpoint) with the real token and Zone ID; R3 proves the real API call.

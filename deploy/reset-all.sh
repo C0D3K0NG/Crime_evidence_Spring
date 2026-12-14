@@ -33,7 +33,8 @@ read -r -p "    Type DESTROY LEDGER to continue: " answer
 [ "$answer" = "DESTROY LEDGER" ] || die "not confirmed; nothing was changed"
 
 stage "2/6 full backup (must succeed)"
-if docker volume inspect "${COMPOSE_PROJECT}_postgres-data" >/dev/null 2>&1; then
+require_docker
+if volume_exists "${COMPOSE_PROJECT}_postgres-data"; then
   dc up -d postgres >/dev/null
   pg_ready() { docker exec "$PG_CONTAINER" pg_isready -U blockevidence -d blockevidence; }
   wait_until 60 2 "Postgres ready for the dump" pg_ready || die "Postgres did not start; not resetting"
@@ -45,7 +46,7 @@ fi
 stage "3/6 application stack down; postgres-data and ipfs-data deleted (caddy-data kept)"
 dc down --remove-orphans
 for v in "${COMPOSE_PROJECT}_postgres-data" "${COMPOSE_PROJECT}_ipfs-data"; do
-  if docker volume inspect "$v" >/dev/null 2>&1; then docker volume rm "$v" >/dev/null; info "deleted $v"; fi
+  if volume_exists "$v"; then docker volume rm "$v" >/dev/null; info "deleted $v"; fi
 done
 
 stage "4/6 Fabric teardown (network.sh down)"
@@ -54,12 +55,12 @@ if [ -x "$TEST_NETWORK/network.sh" ]; then
 fi
 # network.sh down removes the ledger volumes through `compose down --volumes`; make sure nothing survived.
 for c in "${FABRIC_CAS[@]}" "$FABRIC_ORDERER" "${FABRIC_PEERS[@]}"; do
-  if [ "$(container_state "$c")" != missing ]; then docker rm -f "$c" >/dev/null; fi
+  if container_exists "$c"; then docker rm -f "$c" >/dev/null; fi
 done
 for v in "${FABRIC_VOLUMES[@]}"; do
-  if docker volume inspect "$v" >/dev/null 2>&1; then docker volume rm "$v" >/dev/null; fi
+  if volume_exists "$v"; then docker volume rm "$v" >/dev/null; fi
 done
-if docker network inspect "$FABRIC_NETWORK" >/dev/null 2>&1; then docker network rm "$FABRIC_NETWORK" >/dev/null; fi
+if network_exists "$FABRIC_NETWORK"; then docker network rm "$FABRIC_NETWORK" >/dev/null; fi
 [ ! -d "$TEST_NETWORK/organizations/peerOrganizations" ] || die "network.sh down left the crypto in place - stopping before fabric-up"
 info "no Fabric containers, volumes, network or crypto left"
 

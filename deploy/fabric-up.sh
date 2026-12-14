@@ -33,18 +33,11 @@ for k in DB_PASSWORD BLOCKEVIDENCE_JWT_SECRET BLOCKEVIDENCE_ENCRYPTION_MASTER_KE
   require_env "$k" >/dev/null
 done
 [ "$(env_get FABRIC_HOST_DIR)" = "$BE_FABRIC_DIR" ] || die "FABRIC_HOST_DIR in $BE_ENV_FILE must be $BE_FABRIC_DIR"
-leftovers=()
-docker network inspect "$FABRIC_NETWORK" >/dev/null 2>&1 && leftovers+=("Docker network $FABRIC_NETWORK")
-for c in "${FABRIC_CAS[@]}" "$FABRIC_ORDERER" "${FABRIC_PEERS[@]}"; do
-  [ "$(container_state "$c")" = missing ] || leftovers+=("container $c")
-done
-for v in "${FABRIC_VOLUMES[@]}" "${COMPOSE_PROJECT}_postgres-data"; do
-  docker volume inspect "$v" >/dev/null 2>&1 && leftovers+=("volume $v")
-done
-[ -d "$TEST_NETWORK/organizations/peerOrganizations" ] && leftovers+=("crypto material in $TEST_NETWORK/organizations")
-[ -n "$(ls -A "$BE_FABRIC_DIR/wallet" 2>/dev/null)" ] && leftovers+=("wallet entries in $BE_FABRIC_DIR/wallet")
-if (( ${#leftovers[@]} > 0 )); then
-  printf '    found: %s\n' "${leftovers[@]}"
+require_docker
+# A plain assignment, so a die inside fabric_leftovers (Docker not answering) stops this script too.
+leftovers=$(fabric_leftovers)
+if [ -n "$leftovers" ]; then
+  while IFS= read -r line; do info "found: $line"; done <<<"$leftovers"
   die "a network (or part of one) already exists, and this script only creates a new one. After an instance stop/start or a reboot: sudo deploy/fabric-restart.sh. To throw everything away and start over (also after a failed first run): sudo deploy/reset-all.sh"
 fi
 info "clean: no Fabric containers, network, volumes, crypto or wallet; no application database"

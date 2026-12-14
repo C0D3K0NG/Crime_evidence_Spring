@@ -13,12 +13,13 @@
 require_root
 
 stage "the network must already exist (this script never creates one)"
+require_docker
 missing=()
 for c in "${FABRIC_CAS[@]}" "$FABRIC_ORDERER" "${FABRIC_PEERS[@]}"; do
-  [ "$(container_state "$c")" = missing ] && missing+=("container $c")
+  if ! container_exists "$c"; then missing+=("container $c"); fi
 done
 for v in "${FABRIC_VOLUMES[@]}"; do
-  docker volume inspect "$v" >/dev/null 2>&1 || missing+=("ledger volume $v")
+  if ! volume_exists "$v"; then missing+=("ledger volume $v"); fi
 done
 if (( ${#missing[@]} > 0 )); then
   printf '    missing: %s\n' "${missing[@]}"

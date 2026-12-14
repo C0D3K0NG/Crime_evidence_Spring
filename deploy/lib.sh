@@ -99,8 +99,53 @@ dc() {
 }
 
 # ---- containers -------------------------------------------------------------------------------------------------------
-container_state() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null || echo missing; }
+# --- Exact-name existence checks (docs/bugs/fabric-up-preflight-false-positive.md) ---
+# Each check lists names and compares whole strings (awk `$1 == n`, `grep -Fx`). Two forms are NOT used here:
+#   - `docker inspect -f '{{...}}' X || echo missing`: for an object that does not exist, docker inspect -f still
+#     prints an empty line on stdout before exiting 1, so it yielded "\nmissing", never "missing". On an empty host,
+#     fabric-up's preflight then saw every container as a leftover, and fabric-restart missed missing ones.
+#   - `docker ps --filter name=X`: an unanchored regex; peer0.org1.example.com would also match the chaincode
+#     container dev-peer0.org1.example.com-evidence_1.3-<hash>.
+# If Docker itself does not answer, these die instead of reporting "missing" (callers check require_docker first,
+# because die inside $(...) only ends that subshell).
+require_docker() {
+  docker info >/dev/null 2>&1 || die "the Docker daemon does not answer (sudo systemctl status docker)"
+}
+# container_state NAME -> running | exited | created | paused | restarting | removing | dead | missing
+container_state() {
+  local list
+  list=$(docker ps -a --format '{{.Names}}	{{.State}}') || die "cannot list Docker containers"
+  awk -F'\t' -v n="$1" '$1 == n { print $2; found = 1; exit } END { if (!found) print "missing" }' <<<"$list"
+}
+container_exists()  { [ "$(container_state "$1")" != missing ]; }
 container_running() { [ "$(container_state "$1")" = running ]; }
+volume_exists() {
+  local list
+  list=$(docker volume ls -q) || die "cannot list Docker volumes"
+  grep -Fxq -- "$1" <<<"$list"
+}
+network_exists() {
+  local list
+  list=$(docker network ls --format '{{.Name}}') || die "cannot list Docker networks"
+  grep -Fxq -- "$1" <<<"$list"
+}
+
+# Prints one line per piece of an existing Fabric network or application database; prints NOTHING on a clean host.
+# fabric-up.sh refuses to run unless it is empty; deploy/tests/container-detection-test.sh exercises it.
+fabric_leftovers() {
+  require_docker
+  local c v
+  if network_exists "$FABRIC_NETWORK"; then echo "Docker network $FABRIC_NETWORK"; fi
+  for c in "${FABRIC_CAS[@]}" "$FABRIC_ORDERER" "${FABRIC_PEERS[@]}"; do
+    if container_exists "$c"; then echo "container $c ($(container_state "$c"))"; fi
+  done
+  for v in "${FABRIC_VOLUMES[@]}" "${COMPOSE_PROJECT}_postgres-data"; do
+    if volume_exists "$v"; then echo "volume $v"; fi
+  done
+  if [ -d "$TEST_NETWORK/organizations/peerOrganizations" ]; then echo "crypto material in $TEST_NETWORK/organizations"; fi
+  if [ -n "$(ls -A "$BE_FABRIC_DIR/wallet" 2>/dev/null)" ]; then echo "wallet entries in $BE_FABRIC_DIR/wallet"; fi
+  return 0
+}
 
 # wait_until SECONDS INTERVAL "description" command...  - polls the command until it succeeds; returns 1 on timeout.
 wait_until() {
@@ -152,7 +197,9 @@ backend_healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$BACKEND_
 wait_backend_healthy() {
   local timeout=$1 start=$SECONDS restarts
   until backend_healthy; do
-    restarts=$(docker inspect -f '{{.RestartCount}}' "$BACKEND_CONTAINER" 2>/dev/null || echo 0)
+    # Same docker-inspect pitfall as container_state: take the value only on success, and only if it is a number.
+    restarts=$(docker inspect -f '{{.RestartCount}}' "$BACKEND_CONTAINER" 2>/dev/null) || restarts=0
+    [[ $restarts =~ ^[0-9]+$ ]] || restarts=0
     if (( restarts >= 2 )); then
       info "the backend container has restarted $restarts times; its last refusal:"
       docker logs --tail 200 "$BACKEND_CONTAINER" 2>&1 | grep -A12 'not a valid real-ledger deployment' | tail -n 13 | sed 's/^/      /' || true

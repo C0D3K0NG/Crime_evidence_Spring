@@ -92,7 +92,7 @@ if (( full )); then
   dc stop caddy backend >/dev/null 2>&1 || true
   docker stop -t 30 "${FABRIC_PEERS[@]}" "$FABRIC_ORDERER" >/dev/null 2>&1 || true
   for v in "${FABRIC_VOLUMES[@]}" "${COMPOSE_PROJECT}_ipfs-data" "${COMPOSE_PROJECT}_caddy-data"; do
-    if docker volume inspect "$v" >/dev/null 2>&1; then
+    if volume_exists "$v"; then
       # Read through a throwaway container (the stack's own postgres:16-alpine image, already on the host, has tar)
       # rather than Docker's data directory, which is an implementation detail and not even on this filesystem
       # under Docker Desktop.
