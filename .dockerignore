@@ -1,7 +1,16 @@
-target/
+# The backend image only COPYs .mvn/, mvnw, pom.xml and src/ (see Dockerfile), but everything NOT listed here
+# is still sent to the Docker daemon as build context. Secrets must never be in that context (C-07): one
+# careless `COPY . .` would bake them into an image layer.
+.env
+*.env
 .git/
 .idea/
+.vscode/
+target/
 docs/
 chaincode/
 scripts/
+postman/
+# The frontend deploys to Vercel separately; its node_modules alone is hundreds of MB of useless context.
+frontend/
 *.md
