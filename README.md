@@ -29,8 +29,8 @@ it is `memory-ledger`: a plain in-JVM data structure, not a blockchain, with no 
 ```bash
 cp .env.example .env
 # fill in real values - the file's own comments give you the exact `openssl rand` command for each:
-#   DB_PASSWORD, BLOCKEVIDENCE_JWT_SECRET, BLOCKEVIDENCE_ENCRYPTION_MASTER_KEY
-# BLOCKEVIDENCE_DEV_SEED_PASSWORD is optional - set it to log in as the seeded dev users
+#   DB_PASSWORD, BLOCKEVIDENCE_JWT_SECRET, BLOCKEVIDENCE_ENCRYPTION_MASTER_KEY,
+#   BLOCKEVIDENCE_DEV_SEED_PASSWORD (required: the password the seeded dev users log in with)
 docker compose up --build
 ```
 
