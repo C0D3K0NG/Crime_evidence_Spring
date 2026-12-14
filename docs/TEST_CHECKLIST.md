@@ -138,6 +138,41 @@ dev (Fabric, owner's real FABRIC_* paths + wallet) -> Started; RealLedgerGuard l
 The Fabric network itself was NOT running on this machine (Docker Desktop had no containers at all), so a real Fabric write was
 not re-run in this session; everything up to the peer behaves as before.
 
+### DR.8 Real Fabric write through the CONTAINERISED backend (prod overlay) — run 2026-12-14
+Docker Desktop had been reset (no containers, volumes or Fabric images; the old channel was already gone). Brought up a fresh
+network on the EXISTING crypto material and CA databases (FABRIC_RUNBOOK section 2b), deployed `evidence` v1.3 (the A2-enforcing
+version) at sequence 1, then ran `docker compose -p blockevidence -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+from WSL with a curated `FABRIC_HOST_DIR` (`tls/`, `service/`, empty `wallet/`) and freshly generated secrets.
+```
+peer lifecycle chaincode querycommitted -> Name: evidence, Version: 1.3, Sequence: 1   (approve/commit txs VALID on both peers)
+1st boot, service key 0600 owned by uid 1000:
+  RealLedgerGuard ... (1 problem):
+  - FABRIC_KEY_PATH: /fabric/service/keystore/ebed39..._sk is not readable by this process (check owner/group and mode)
+after `chgrp -R 10001` + `chmod -R g+rX` + key 0640 (ops notes; done as root in a one-off container, no sudo in WSL):
+  Successfully applied 6 migrations ... v6 ; Started BlockEvidenceApplication ; Seeded dev user <6 roles>
+  Connected to Fabric peer peer0.org1.example.com:7051 (channel crimechannel, chaincode evidence, msp Org1MSP, service identity)
+enroll_users.sh  (PG_CONTAINER=blockevidence-postgres-1, WALLET_DIR=$FABRIC_HOST_DIR/wallet): enroll exit=0, 6/6 enrolled,
+  enabled users: 6, wallet entries: 6   (then the same chgrp/chmod step for the new wallet files)
+ADMIN /actuator/health -> UP | ledger: UP 'chaincode evidence answering on channel crimechannel via
+  peer0.org1.example.com:7051 as Org1MSP' | wallet: UP | eventSync: UP
+POST /api/cases (prosecutor)                              -> HTTP 201  DEPLOY-TEST-1
+POST /api/evidence (collector, text file)                 -> HTTP 201  EV-aac11afb-192a-4b72-8c6e-f2e00f013522 v1
+POST /api/evidence/{id}/transfers (collector -> analyst)  -> HTTP 200  v2
+POST /api/evidence/{id}/transfers/accept (analyst)        -> HTTP 200  v3, currentCustodian = analyst: True
+GET  /api/evidence/{id}/history:
+  v1 CREATED              tx=fcc9423051270a655874f31315add4fe6bd2bdeb6e271a9627000f29c1948649
+  v2 TRANSFER_INITIATED   tx=7eb4c7d6edb7b20c1bd4e014afbd4f7d03705445eb0b01f1c450d50dbd4ee901
+  v3 TRANSFER_ACCEPTED    tx=0b4f7131a88fc64ebce1c863fe7701eb9509aa7599b915e7d54b2a6c605632a1
+GET  /api/evidence/{id}/verify (analyst) -> "status":"VERIFIED","ledgerVersion":3, file and metadata expected == actual SHA-256
+GET  /api/evidence/{id}/chain-of-custody (auditor) -> CUSTODY_STARTED (COLLECTOR) -> TRANSFER_INITIATED -> TRANSFER_ACCEPTED
+qscc GetTransactionByID (peer CLI, independent of the backend), creator certificate decoded with openssl:
+  tx fcc942305127...  signer CN=4a1c516b-5f2c-42c7-86c6-c2e0b043b6de  "role":"COLLECTOR"         (CreateEvidence)
+  tx 7eb4c7d6edb7...  signer CN=4a1c516b-5f2c-42c7-86c6-c2e0b043b6de  "role":"COLLECTOR"
+  tx 0b4f7131a88f...  signer CN=e443fcce-7aa8-4a66-b73d-33250a3518e1  "role":"FORENSIC_ANALYST"  (AcceptTransfer)
+peer channel getinfo -> "height":9
+```
+(The first script run called `/verify` with POST and got 405 - a script error, the endpoint is GET; re-run above.)
+
 ## P3. Phase 3: status, custody, cases, case-evidence link (D1-D3, E1-E3) — run 2026-09-22, updated 2026-09-22 for E3
 
 Environment: default (Fabric) profile app on `localhost:8080`; `FabricLedgerService` -> `peer0.org1` (Org1MSP), channel `crimechannel`,

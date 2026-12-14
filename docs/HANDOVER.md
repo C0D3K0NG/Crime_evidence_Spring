@@ -20,7 +20,10 @@ Audit + fixes + verification for the public Azure VM (real Fabric) + Vercel targ
   uid 10001 + HEALTHCHECK + container-aware heap. `.dockerignore` and a complete `.env.example`. `enroll_users.sh`
   `PG_CONTAINER`. Frontend: build fails without an https API URL, no token in console logs, 401 -> one shared refresh,
   generic login placeholder. Lint logs deleted, progress-report PDF untracked.
-- **Still open:** nothing has run on the VM yet: containerised backend -> real Fabric, real internet IPs in the audit log,
+- **Verified locally on real Fabric (2026-12-14):** backend in Docker via the prod overlay -> register, verify, custody
+  transfer, each write signed by the actor's own certificate (TEST_CHECKLIST DR.8). The Fabric network was rebuilt fresh
+  (Docker Desktop had been reset; FABRIC_RUNBOOK 2b), so the pre-December ledger history is gone.
+- **Still open:** nothing has run on the VM yet: the same Fabric run on Linux, real internet IPs in the audit log,
   uploads over real TLS, memory headroom next to Fabric. Also the Caddyfile/VM scripts (separate task), the shared
   demo password (A4) and login rate limiting (K4). The PDF stays in public git history (`2678896`).
 - **You must set on the server** (`.env`, chmod 600): `DB_PASSWORD`, `BLOCKEVIDENCE_JWT_SECRET`,

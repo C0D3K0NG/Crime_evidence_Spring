@@ -70,9 +70,15 @@ Commands and actual output: `docs/TEST_CHECKLIST.md` section **DR** (DR.1-DR.7).
 - Local dev: base compose with the owner's `.env` works. The WSL backend starts on memory-ledger (UP) and on the Fabric profile
   (wallet UP, ledger DOWN only because the Fabric network wasn't running). The guard logged nothing in either run.
 
-## Not verified (needs the VM, or a running Fabric network)
-- A real Fabric write through the containerised backend (`fabric_test` network, uid 10001 reading real 0640 keys). The guard's
-  readability check covers the permissions part at startup, but this still needs the VM rehearsal (DEPLOY-Q1).
+**Follow-up the same day (TEST_CHECKLIST DR.8):** the Fabric network was rebuilt on the existing crypto (Docker Desktop had been
+reset), `evidence` v1.3 deployed at sequence 1, and the backend run IN DOCKER via the prod overlay. On the first boot the guard
+reported the real D-04 problem (`FABRIC_KEY_PATH ... is not readable by this process`). After the documented chgrp/chmod step it
+started and connected to `peer0.org1.example.com:7051`. `enroll_users.sh` with `PG_CONTAINER` enrolled 6/6 users. Register ->
+verify (VERIFIED) -> custody transfer initiate/accept all succeeded with real txIds, and `qscc` shows each write signed by the
+acting user's own certificate (collector, collector, analyst).
+
+## Not verified (needs the VM)
+- The same Fabric write on the Linux VM itself (verified locally on Docker Desktop + WSL only).
 - Real internet client IPs in the audit log. Docker Desktop shows gateway addresses; Linux DNAT should preserve the source IP.
 - Upload behaviour over real TLS/HTTP2 through Caddy.
 - Actual memory headroom next to Fabric (`docker stats` at rehearsal).

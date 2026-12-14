@@ -31,6 +31,27 @@ Check (inside WSL): `. chaincode/scripts/fab_env.sh; org1; peer channel list; pe
 Right after a start the peers log `SERVICE_UNAVAILABLE` from the orderer for a few seconds while it elects a leader; that is normal.
 Revived on 2026-09-22 after ~4 months stopped: channel intact at height 48, no certificate problems.
 
+## 2b. Fresh bring-up when the containers/volumes are gone (done for real 2026-12-14)
+
+Docker Desktop had been reset: no Fabric containers, volumes or images, so section 2's revive was impossible and the old
+channel's blocks were already lost. What survives on the WSL disk is enough: `organizations/` (crypto) and
+`organizations/fabric-ca/*/fabric-ca-server.db` (so `be-registrar` still exists). `network.sh` skips crypto generation when
+`organizations/peerOrganizations` exists, so this reuses it:
+```bash
+# compose files say :latest - pin to the versions matching bin/ (peer v2.5.15, fabric-ca-client v1.5.17), never pull 3.x by accident
+for i in fabric-peer:2.5.15 fabric-orderer:2.5.15 fabric-ccenv:2.5 fabric-baseos:2.5 fabric-ca:1.5.17; do docker pull hyperledger/$i; done
+docker tag hyperledger/fabric-peer:2.5.15 hyperledger/fabric-peer:latest
+docker tag hyperledger/fabric-orderer:2.5.15 hyperledger/fabric-orderer:latest
+docker tag hyperledger/fabric-ca:1.5.17 hyperledger/fabric-ca:latest
+cd ~/crime-evidence-mgmt/fabric-samples/test-network && ./network.sh up createChannel -c crimechannel -ca -s leveldb
+# network.sh only starts the CAs while GENERATING crypto, so start them separately; fabric_test already exists
+# (created by the peer/orderer compose run, different compose label), hence an external-network override:
+printf "networks:\n  test:\n    external: true\n    name: fabric_test\n" > /tmp/ca-external-net.yaml
+docker compose -f compose/compose-ca.yaml -f /tmp/ca-external-net.yaml up -d
+cd "/mnt/e/FINAL YEAR PROJECT" && VER=1.3 SEQ=1 bash chaincode/scripts/deploy_cc.sh   # new channel -> sequence restarts at 1
+```
+Then users must be (re)seeded and enrolled (section 8) before any write: a fresh database has new user ids.
+
 ## 3. Test and deploy the chaincode
 
 ```bash

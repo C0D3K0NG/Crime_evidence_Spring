@@ -38,7 +38,7 @@ Deployment readiness residuals (2026-12-14, docs/DEPLOYMENT_READINESS.md, docs/f
 | Gap | Status | Detail |
 |---|---|---|
 | `RealLedgerGuard` checks that the Fabric material is present, readable and correctly shaped, NOT that the certificates are valid or that the peer answers | ACCEPTED by design. Validity shows up as `ledger` DOWN in ADMIN health, as before | TEST_CHECKLIST DR.2 |
-| Containerised backend -> real Fabric (fabric_test network, uid 10001 reading real 0640 keys) has never actually run | OPEN until the VM rehearsal (DEPLOY-Q1) | TEST_CHECKLIST DR.2/DR.7 |
+| ~~Containerised backend -> real Fabric (fabric_test network, uid 10001 reading real 0640 keys) has never actually run~~ | **RESOLVED 2026-12-14 locally** (prod overlay from WSL on Docker Desktop: register, verify, custody transfer, per-user signing confirmed via qscc). Still to repeat on the Linux VM itself (DEPLOY-Q1) | TEST_CHECKLIST DR.8 |
 | Real client IPs verified only through Docker Desktop (gateway addresses), not from the internet on Linux | OPEN, check on the VM | TEST_CHECKLIST DR.3 |
 | 1536m backend limit / ~1.1 GB heap is a sizing guess, not a measurement next to Fabric | OPEN, `docker stats` at rehearsal | DEPLOYMENT_DESIGN 4.2 |
 | One shared seed password for every role, no login rate limiting | ACCEPTED for a demo (owner, Q2). Per-user passwords need A4, rate limiting needs K4 | DEPLOYMENT_READINESS S-05/S-10 |
