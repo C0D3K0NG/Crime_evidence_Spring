@@ -2902,3 +2902,94 @@ Also exercised the new `enroll_users.sh` already-registered-identity fallback (D
 theory: all 6 dev users were already registered at the CA from before the wallet was lost, so every one
 of them hit the new `identity modify --secret ... --maxenrollments -1` fallback path, and all 6 enrolled
 successfully into the new durable wallet (`/home/debop/blockevidence-wallet`).
+
+## EC2-L. EC2 deployment kit (`deploy/`): local rehearsal - run 2026-12-14
+
+What could be run without AWS. Docker Desktop has only 4 GB RAM and its disk is on a 99%-full C: drive, so a full
+fresh-VM rehearsal in nested Docker was NOT attempted. Instead: `vm-setup.sh` on a real Ubuntu 22.04 container (host
+Docker socket), and every operational script as real root in WSL (`wsl -u root`) against the live local Fabric network
+and the DR.8 prod-overlay stack (`BE_ROOT`/`FSAMPLES` pointed at them). NOT runnable here: `fabric-up.sh` end to end, `reset-all.sh` past its confirmation, `chaincode-upgrade.sh` past its confirmation,
+swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these to KNOWN_GAPS and to a "run on EC2" checklist).
+
+| # | Check | Result |
+|---|---|---|
+| EC2-L.1 | shellcheck (style level, `-x`) on all 13 scripts; `bash -n` on each | PASS: exit 0, no findings (after fixes below) |
+| EC2-L.2 | `vm-setup.sh` on ubuntu:22.04, run twice | PASS (output below) |
+| EC2-L.3 | `duckdns-update.sh` against a fake IMDSv2 + fake DuckDNS | PASS: OK path, KO path, token never printed |
+| EC2-L.4 | `fabric-up.sh` refuses an existing network | PASS: 13 leftovers listed, exit 1 |
+| EC2-L.5 | `reset-all.sh` with a wrong confirmation | PASS: exit 1, 10 containers still running |
+| EC2-L.6 | `health-check.sh` | PASS: ledger, wallet, eventSync UP |
+| EC2-L.7 | `smoke-ledger-write.sh` (permanent local record EC2-CHECK-20261214T104818Z) | PASS: VERIFIED, signer = collector |
+| EC2-L.8 | `backup-identities.sh` (hot) | PASS after one fix (below) |
+| EC2-L.9 | stop/start simulation: `stop-all.sh` then `boot.sh` | PASS: Fabric restarted, stack + Caddy up, health UP; the 2 expected local failures reported, exit 1 |
+| EC2-L.10 | `backup-identities.sh --full` (stop, copy volumes, restart) | PASS |
+| EC2-L.11 | `chaincode-upgrade.sh` up to the confirmation; refuses the committed version | PASS: ledger definition unchanged |
+| EC2-L.12 | `update.sh --no-pull` | PASS: backend recreated, postgres + peer untouched |
+| EC2-L.13 | Caddy over TLS (`BLOCKEVIDENCE_PUBLIC_HOST=localhost`, Caddy's local CA) | PASS: health, 308 redirect, headers, **60 MB -> 413 over TLS 3/3** |
+| EC2-L.14 | `systemd-analyze verify` on the unit; `caddy validate` on the Caddyfile | PASS |
+| EC2-L.15 | Compose: base file unchanged; overlay renders; missing `BLOCKEVIDENCE_PUBLIC_HOST` named | PASS |
+
+```
+EC2-L.2  vm-setup.sh on ubuntu:22.04 (container exit=0; fake DuckDNS token found in the log: 0 times)
+  RUN 1 (real 2m18.797s): platform -> base packages ok -> Docker version 29.10.2 / Compose v5.8.1 -> daemon.json written
+    (no systemd in a container: warned) -> swap: inside a container: skipped -> go version go1.25.0 linux/amd64 ->
+    /opt/blockevidence (0700 root), fabric/ (0750 root:10001) -> fabric-samples checked out (4f70b668) ->
+    peer v2.5.15, fabric-ca-client v1.5.17 -> 5 images, :latest -> 2.5.15/1.5.17 -> .env: 8 keys "set"
+  RUN 2: "already installed" / "already set" / "already checked out" / every .env key "kept"
+  state: .env 600 root:root; secrets 700; backups dir 700 ubuntu; duplicate keys: 0; seed pw length: 24;
+         daemon.json {"ip": "127.0.0.1", "log-driver": "json-file", "log-opts": {"max-size": "10m","max-file": "3"}}
+EC2-L.3  T1a (good token) exit=0: 203.0.113.7 from IMDSv2 (token required) -> "DuckDNS answered OK"
+         T1b (wrong token) exit=1: FAILED ... DuckDNS answered KO: the token in /tmp/be-dd/.env does not own 'be-kit-test'
+         fake DuckDNS saw: domains=['be-kit-test'] ip=['203.0.113.7'] token_ok=True / token_ok=False
+         token text in script output: 0
+EC2-L.4  found: Docker network fabric_test / container ca_orderer ... peer0.org2.example.com / volume compose_* (3) /
+         volume blockevidence_postgres-data / crypto material / wallet entries
+         FAILED at stage "0/8 preflight": a network (or part of one) already exists ... sudo deploy/fabric-restart.sh ...
+EC2-L.5  FAILED at stage "1/6 confirm": not confirmed; nothing was changed     containers still running: 10
+EC2-L.7  create case EC2-CHECK-20261214T104818Z HTTP 201 -> register HTTP 201 EV-f83a5141-... v1 -> VERIFIED ->
+         v1 tx 6f48a619b0b4... -> signer CN=4a1c516b-5f2c-42c7-86c6-c2e0b043b6de role=COLLECTOR -> CHECKPOINT WRITE PASSED
+EC2-L.8  first run: FAILED at stage "identity material and .env" (exit 2): tar ... fabric-samples/test-network/organizations:
+         Cannot stat  -> the script assumed fabric-samples under BE_ROOT (true on the VM, not in general). Fixed: the
+         crypto is its own archive, relative to test-network/. Re-run: identities.tar.gz 8.0K, fabric-crypto.tar.gz 144K
+         (3 CA databases inside), postgres.dump 44K, MANIFEST.txt; file 600 owned by the login user; MANIFEST:
+         chaincode {"version":"1.3","sequence":1}, ledger_height 10, users_enabled 6, wallet_entries 6
+EC2-L.9  stop-all.sh exit=0 -> running after stop-all: 0
+         boot.sh exit=1:  1/4 DuckDNS FAILED (localhost is not <name>.duckdns.org - expected locally)
+                          2/4 Fabric: all six containers and the three ledger volumes exist -> ca_org1 answers -> orderer ->
+                              peers -> peer0.org1 serves crimechannel (1s) -> the orderer serves crimechannel (5s) ->
+                              ledger height 10; evidence 1.3 sequence 1 -> ok
+                          3/4 application stack: caddy-data/config created, caddy started, backend started -> ok
+                          4/4 health: overall UP, ledger UP, wallet UP, eventSync UP; public https://localhost not
+                              publicly trusted (expected locally) -> FAILED
+                          boot summary: FAILED: 1/4 DuckDNS, FAILED: 4/4 health   (unit would show "failed", no retry)
+         health-check.sh afterwards: exit=0, all UP
+EC2-L.10 --full: volumes compose_orderer 156K, compose_peer0.org1 3.0M, compose_peer0.org2 3.0M, ipfs-data 8.0K,
+         caddy-data 4.0K -> 6.2M .tar -> restart: orderer serves crimechannel (10s), height 10 -> health UP
+EC2-L.11 committed: 1.3 sequence 1 -> new: 1.3.1 sequence 2 -> go test: ok blockevidence/evidence 0.206s -> hot backup ->
+         FAILED at stage "confirm": not confirmed; nothing was changed on the ledger
+         definition after: {"version":"1.3","sequence":1}
+         --version 1.3: FAILED ... version 1.3 is already the committed one; choose a new label
+EC2-L.12 build -> "Container blockevidence-backend-1 Recreated" -> ADMIN health UP -> public check fails (localhost cert,
+         expected) -> backend recreated: yes / postgres untouched: yes / peer0.org1 untouched: yes
+EC2-L.13 https://localhost/actuator/health -> {"groups":["liveness","readiness"],"status":"UP"}
+         http://localhost/actuator/health -> 308 -> https://localhost/actuator/health
+         Strict-Transport-Security: max-age=31536000 / X-Content-Type-Options: nosniff / no Server, no Alt-Svc header
+         60 MB as an authenticated collector via https://localhost, Expect disabled, 3 tries:
+         413 {"status":413,"error":"CONTENT_TOO_LARGE","message":"Content Too Large","path":"/api/evidence",...} x3
+EC2-L.14 systemd-analyze exit=0 ; caddy:2.11.9 "Valid configuration"
+EC2-L.15 docker-compose.yml, Dockerfile, src/: identical to pre-ec2-deploy
+         rendered: backend 127.0.0.1:8080 / caddy 0.0.0.0:80, 0.0.0.0:443, ipv4_address 172.30.0.10 / ipfs 127.0.0.1:5001
+         / postgres 127.0.0.1:5433 ; without BLOCKEVIDENCE_PUBLIC_HOST: "required variable BLOCKEVIDENCE_PUBLIC_HOST is
+         missing a value: set BLOCKEVIDENCE_PUBLIC_HOST (e.g. blockevidence.duckdns.org) in .env"
+```
+Fixes made because of these runs:
+- EC2-L.8: crypto archive.
+- MANIFEST `repo_commit: unknown`: root git in a user-owned clone, which the VM will also have; fixed with
+  `-c safe.directory`.
+- MANIFEST table name: `evidence_projection`.
+- duckdns-update: a stage label before config validation, so the message no longer says `stage "start"`.
+- shellcheck: two `grep -q` pipeline races, file-wide SC2034 in lib.sh.
+
+Local state afterwards: the Caddy container and volumes removed, test backups and copied secrets deleted, Fabric and
+the DR.8 stack running as before.
+

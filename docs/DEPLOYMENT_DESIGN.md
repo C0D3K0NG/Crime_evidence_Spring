@@ -1,7 +1,11 @@
 # Deployment design: a real, reachable demo (not production, not watered down)
 
-> **Status: DRAFT FOR APPROVAL. Nothing described here is implemented, and nothing already built or
-> deployed locally has been touched.** Per the project's own pattern (`A2_IDENTITY_DESIGN.md`,
+> **Status: APPROVED (2026-12-14), provider AWS EC2 (see section 6).** The code-readiness work is done
+> (`DEPLOYMENT_READINESS.md`) and the deployment kit is in `deploy/` (runbook: `deploy/README.md`).
+> The text below is the original draft, kept as written; section 6 records what was decided and where it differs.
+>
+> *Original status line:* DRAFT FOR APPROVAL. Nothing described here is implemented, and nothing already built or
+> deployed locally has been touched. Per the project's own pattern (`A2_IDENTITY_DESIGN.md`,
 > `F2_F3_ENVELOPE_ENCRYPTION_DESIGN.md`): this is shown before any infrastructure work, with the exact
 > things I'd need decided listed in section 5.
 > Related: `docs/CONSTRAINTS.md` C-07/C-08/C-09/C-10, `docs/FABRIC_RUNBOOK.md`, `docker-compose.yml`,
@@ -229,3 +233,23 @@ question 5.2) rather than repeated a third time.
 Nothing above is built. On approval, the next step would be DEPLOY-Q1's rehearsal (a disposable VM,
 Fabric bootstrap only, no backend/frontend yet) before committing to the rest - same
 "prove the risky part first" pattern as L2/L3's own Fabric-in-Compose risk assessment (D-067).
+
+## 6. Decisions (2026-12-14, owner): AWS EC2 replaces the unnamed VM / Azure
+
+| # | Decided | Where |
+|---|---|---|
+| Provider | **AWS EC2, region ap-south-1 (Mumbai)**, the owner's existing account on the credit-based Free plan (ends 9 June 2027; back everything up and download it before then). Replaces Azure, which `DEPLOYMENT_READINESS.md` assumed | D-090 |
+| DEPLOY-Q7 size | **t3.large** (2 vCPU, 8 GiB), Ubuntu 22.04 LTS x86_64, 30 GiB gp3. m7i-flex.large is the same size and free-tier eligible, so it is the fallback if the Free plan refuses t3.large | D-090, `deploy/README.md` 1.3 |
+| Running pattern | Stopped when not in use; a new public IP on every start; **no Elastic IP** (costs credits while stopped) | D-090 |
+| DEPLOY-Q8 domain | **Free DuckDNS subdomain**, updated on every boot from IMDSv2 (`deploy/duckdns-update.sh`) | D-090 |
+| DEPLOY-Q3 proxy | **Caddy**, automatic Let's Encrypt on the DuckDNS name | D-091 |
+| DEPLOY-Q4 proxy placement | **A service in `docker-compose.prod.yml`**, fixed 172.30.0.10 on `edge` | D-091 |
+| DEPLOY-Q2 durable identities | `.env`, registrar secret, wallet, Fabric material under **`/opt/blockevidence`**, root-owned, minimal permissions | D-095 |
+| DEPLOY-Q5 guard | Built: `BLOCKEVIDENCE_REQUIRE_REAL_LEDGER` (RealLedgerGuard) | D-086 |
+| DEPLOY-Q6 CORS | **Vercel production URL only** | `deploy/README.md` 5 |
+| DEPLOY-Q1 rehearsal | Partly done locally (TEST_CHECKLIST EC2-L); the first real run is on the EC2 instance itself, at the FABRIC CHECKPOINT (`deploy/README.md` 3) | TEST_CHECKLIST EC2-L |
+| Isolation | Another project (EC2 instance `whymatch`) shares the account: new key pair, new security group, nothing of its reused; everything tagged `Project=BlockEvidence` | `deploy/README.md` 1 |
+
+Section 1's architecture holds, with Caddy inside Compose. Section 4.2's sizing worry still stands: memory on 8 GiB is
+first measured at runbook step 4 (`docker stats`), with 4 GiB swap as the safety net.
+

@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (c) — EC2 deployment kit, Phase A (deploy/ scripts + runbook), local rehearsal
+- **Did:** `deploy/` (13 scripts, systemd unit, Caddyfile, README runbook), Caddy in the prod overlay, D-090..D-095; rehearsed locally (TEST_CHECKLIST EC2-L, all pass after 1 real bug fix).
+- **Left:** owner review of Phase A; Phase B (Vercel + live smoke test), Phase C (KNOWN_GAPS, "run on EC2" checklist, cost note); push so the VM can clone `deploy/`.
+- **Broken:** nothing known. Unverified until EC2: fabric-up end to end, systemd boot, IMDS/DuckDNS, Let's Encrypt, swap, 8 GiB headroom, restore.
+- **Watch out for:** t3.large may be refused on the Free plan (fallback m7i-flex.large, same size); never `docker system/container/volume prune` on the VM; C: drive here is 99% full (Docker Desktop's disk lives there).
+
 ## 2026-12-14 (b) — Real Fabric write via the containerised backend; PDF removed from git history
 - **Did:** rebuilt Fabric (Docker Desktop had been reset), ran the prod-overlay backend in Docker -> register/verify/custody transfer on real Fabric (DR.8); `filter-repo` removed the progress-report PDF from all 53 commits (DR.9).
 - **Left:** owner reviews, then force-pushes `main` + the one changed remote tag `frontend-integration-done` (exact commands in TEST_CHECKLIST DR.9); the VM rehearsal.

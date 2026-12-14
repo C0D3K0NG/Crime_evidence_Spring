@@ -13,6 +13,41 @@ marked [MODIFYING]. Phase 3 has not been started.
 
 Package prefix `com.blockevidence.backend` is omitted. Feature IDs refer to `docs/FEATURE_LIST.md`.
 
+**2026-12-14 (EC2 deployment kit):** added section 0b, the VM's boot, shutdown and operator paths (`deploy/`). No
+application call path changed. **[MODIFYING]** section 0b until the kit has run on EC2.
+
+## 0b. The EC2 VM: boot, shutdown and operator paths (deploy/, added 2026-12-14) [MODIFYING]
+
+```
+instance start ─ systemd ─ blockevidence.service (Type=oneshot, no Restart=) ─ ExecStart: deploy/boot.sh
+ ├─ 1 duckdns-update.sh --wait-dns : IMDSv2 token -> public-ipv4 -> DuckDNS update (token via curl stdin)
+ │                                    -> poll DuckDNS's NS until it answers the new IP (timeout = warning)
+ ├─ 2 fabric-restart.sh            : all 6 containers + 3 ledger volumes must exist, else FAIL (never creates)
+ │                                    docker start CAs -> /cainfo answers -> orderer -> peers
+ │                                    -> peer channel getinfo (peer) + fetch config (orderer) + querycommitted
+ ├─ 3 docker compose -p blockevidence -f docker-compose.yml -f docker-compose.prod.yml up -d
+ │      postgres, ipfs, backend (startup guard, section 0) on default+fabric_test+edge, caddy 172.30.0.10 on edge
+ └─ 4 health-check.sh --wait 300 --restart-backend-once --public
+        container HEALTHCHECK -> ADMIN login (seed password via stdin) -> /actuator/health: ledger, wallet,
+        eventSync UP (else ONE backend restart) -> https://<name>.duckdns.org/actuator/health through Caddy
+ a failed step is recorded, the next steps still run; boot.sh exits 1 at the end -> unit "failed" (no retry loop)
+
+instance stop ─ systemd ─ ExecStop: deploy/stop-all.sh
+ └─ compose stop caddy backend (40 s grace) -> docker stop peers -> orderer -> CAs -> dev-peer* -> compose stop postgres ipfs
+
+request ─ internet :443 ─ caddy (TLS, sets X-Forwarded-For) ─ edge ─ backend:8080 ─ RemoteIpValve trusts only
+          172.30.0.10 (section 1) ─ ... ─ FabricLedgerService ─ fabric_test ─ peer0.org1.example.com:7051
+
+operator (sudo, over SSH): vm-setup.sh (once) -> fabric-up.sh (once: network.sh up createChannel -ca -> CA override
+  if needed -> deploy_cc.sh evidence 1.3 seq 1 -> bootstrap_registrar.sh -> copy tls/service into /opt/blockevidence/
+  fabric -> compose up postgres ipfs backend -> users seeded -> enroll_users.sh -> ADMIN health) -> smoke-ledger-write.sh
+  -> backup-identities.sh; later update.sh / chaincode-upgrade.sh (deploy_cc.sh with VER/SEQ+1) / reset-all.sh
+  (full backup -> compose down + delete postgres/ipfs volumes -> network.sh down -> fabric-up.sh)
+```
+Every Fabric CLI call from the scripts goes through `chaincode/scripts/fab_env.sh` as Org1's admin on the host
+(localhost ports, bound to 127.0.0.1 by the VM's Docker daemon); the application itself still reaches Fabric only
+through `LedgerService` (C-01).
+
 ## 0. Startup: the deployment guard (DEPLOYMENT_READINESS D-05, added 2026-12-14)
 
 ```

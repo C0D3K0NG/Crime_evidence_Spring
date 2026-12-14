@@ -1002,3 +1002,67 @@ anywhere) and rewrites in one pass. Kept its default of updating abbreviated has
 repo had an old `already_ran` marker (2026-09-23); answered "no" to continuing that run, because its commit map
 describes a history that is gone. Backups (bundle + mirror) are in ROLLBACK.md.
 
+## D-090 — Deployment target: AWS EC2 in ap-south-1, DuckDNS, no Elastic IP (owner decision, 2026-12-14)
+
+The owner chose AWS EC2 (ap-south-1, the existing account on the credit-based Free plan, which ends 9 June 2027) over the
+Azure VM the readiness audit assumed: t3.large (2 vCPU, 8 GiB), Ubuntu 22.04 LTS x86_64, a 30 GiB gp3 root volume,
+stopped when not in use. The name is a free DuckDNS subdomain updated on every boot from IMDSv2. An Elastic IP was rejected
+because it costs credits while the instance is stopped, which is most of the time. Found while building the kit: t3.large is
+not on AWS's free-tier-eligible list for accounts created after 2025-07-15, while m7i-flex.large (same 2 vCPU / 8 GiB,
+x86_64) is. Every script is instance-type agnostic, and the runbook names m7i-flex.large as the fallback if the launch is
+refused. 30 GiB rather than 20: about 12-13 GB is used before any data (images measured locally, swap, OS), and gp3 can be
+grown later but never shrunk.
+
+## D-091 — Caddy is a service in docker-compose.prod.yml, not installed on the host (2026-12-14)
+
+DEPLOY-Q4 left this open. Chose a Compose service with a fixed address (172.30.0.10) on the overlay's `edge` network,
+because the backend's RemoteIpValve trusts exactly that address (D-087) and a host-installed Caddy would reach the backend
+from a Docker gateway address instead. Its 80/443 are published with an explicit 0.0.0.0 (everything else defaults to
+127.0.0.1 on the VM, D-092). Certificates live on the named volume `caddy-data`, which even `reset-all.sh` keeps,
+because Let's Encrypt rate-limits re-issuing a certificate for the same name. HTTP/3 is switched off, since the security
+group does not open UDP 443. The image is pinned to `caddy:2.11.9`, the exact image TEST_CHECKLIST DR.4/DR.5 verified.
+Cost: a local run of the prod overlay now also needs `BLOCKEVIDENCE_PUBLIC_HOST`. The base `docker-compose.yml` is unchanged.
+
+## D-092 — The VM's Docker daemon publishes on 127.0.0.1 by default and rotates every container's logs (2026-12-14)
+
+fabric-samples' test-network compose files publish the orderer, peers and CAs on all interfaces, and Docker's iptables
+rules bypass a host firewall, so the security group would otherwise be the ONLY barrier in front of a CA whose admin
+password is `adminpw`. Chose `"ip": "127.0.0.1"` in `/etc/docker/daemon.json` over editing fabric-samples' compose
+files, which are pinned, upstream, and rewritten by network.sh's flows. The scripts and the backend never need those
+ports from outside: the backend reaches the peer over the `fabric_test` network. Daemon-level `log-opts` rotate Fabric's
+container logs too, which the prod overlay's per-service setting cannot reach.
+
+## D-093 — Pinned, checksum-verified Fabric toolchain identical to the proven local one (2026-12-14)
+
+Rejected `install-fabric.sh`, which clones fabric-samples' moving `main` branch and downloads unverified binaries. Chose
+fabric-samples at commit `4f70b668`, the commit the WSL network runs, fetched shallow. The Fabric 2.5.15 and CA 1.5.17
+release tarballs are pinned by SHA-256; their `peer` and `fabric-ca-client` are byte-identical to the WSL ones. Go 1.25.0
+is pinned by SHA-256 from go.dev, because `deploy_cc.sh` runs `go mod vendor` and go.mod requires 1.25. The images
+are pulled by version and re-tagged `:latest`, exactly as FABRIC_RUNBOOK 2b, because test-network's compose files ask for
+`:latest`. Not replicated: the WSL copy's local edit that disables IPv6 on `fabric_test`, a Docker Desktop workaround.
+Docker on Linux already creates IPv4-only bridge networks.
+
+## D-094 — Boot orchestration: one systemd oneshot running boot.sh, continue-on-failure, no Restart= (2026-12-14)
+
+test-network's containers have no restart policy and must start in order (CAs, orderer, peers), and the DuckDNS update
+must come first. Chose a single `Type=oneshot` unit whose ExecStart runs `deploy/boot.sh` over several `ExecStart=`
+lines, because systemd stops a oneshot at the first failing line. A DuckDNS outage should not keep Fabric down, and a
+Fabric failure should still leave the backend up to report `ledger DOWN`. `boot.sh` records each step's failure, runs the
+rest, and exits 1 at the end. There is no `Restart=`, so a broken boot is reported once in the journal instead of looping.
+ExecStop runs `stop-all.sh` (backend first, then Fabric) so "Stop instance" never cuts a ledger submission in half. The
+backend starting before Fabric is harmless: EventSyncListener reconnects with capped backoff, and `health-check.sh`
+restarts the backend at most once as a fallback.
+
+## D-095 — Identity material layout on the VM, backups handed to the login user (2026-12-14)
+
+Everything that identifies or unlocks the deployment lives under `/opt/blockevidence` (root, 0700). That covers the
+`.env` (0600; it now also holds `BLOCKEVIDENCE_PUBLIC_HOST` and the DuckDNS token), `secrets/be-registrar-secret`
+(0600; DEPLOY-Q2, the durable home D-060/D-061/D-071 lacked), `fabric/` (root:10001, 0750/0640, mounted read-only), and
+the pinned fabric-samples tree with the network's crypto and CA databases. The repo clone stays in the login user's
+home, so `git pull` needs no root. The wallet is written unencrypted: `FABRIC_WALLET_PASSPHRASE` would sit in the same
+root-only `.env` on the same disk, so it would add no real protection (A2-Q5 kept it optional). Backups are written
+to `~/blockevidence-backups`, owned by the login user and 0600, so `scp` can fetch them without loosening anything under
+`/opt`. A hot backup (identities, crypto, `.env`, pg_dump) is the default. `--full` also copies the ledger, IPFS and Caddy
+volumes, which is only consistent with the peers and orderer stopped, so it stops them. The volumes are read through a
+throwaway `postgres:16-alpine` container, not Docker's data directory.
+
