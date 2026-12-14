@@ -1,5 +1,9 @@
 # deploy/Caddyfile - the only public entry point (ports 80/443). Mounted read-only into the caddy service of
-# docker-compose.prod.yml; BLOCKEVIDENCE_PUBLIC_HOST comes from /opt/blockevidence/.env (blockevidence.me).
+# docker-compose.prod.yml; BLOCKEVIDENCE_PUBLIC_HOST comes from /opt/blockevidence/.env (api.blockevidence.me, the
+# backend; the apex is the frontend on Vercel, D-102).
+# BLOCKEVIDENCE_LEGACY_HOSTS (optional, normally empty): extra names served by the same site during a host change, so
+# the old name keeps answering until DNS has moved (runbook "Switching the backend to api."). Remove it afterwards: a
+# name whose DNS no longer points here only makes Caddy's renewals fail in the log.
 #
 # Caddy obtains and renews a Let's Encrypt certificate for that name on its own (HTTP-01 on port 80, which is why the
 # security group opens 80) and redirects http:// to https://. Certificates live on the caddy-data volume, so a
@@ -16,7 +20,7 @@
 	}
 }
 
-{$BLOCKEVIDENCE_PUBLIC_HOST} {
+{$BLOCKEVIDENCE_PUBLIC_HOST} {$BLOCKEVIDENCE_LEGACY_HOSTS} {
 	reverse_proxy backend:8080
 	header {
 		Strict-Transport-Security "max-age=31536000"

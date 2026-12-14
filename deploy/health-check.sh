@@ -5,7 +5,7 @@
 #
 # Checks, as the seeded ADMIN over 127.0.0.1:8080, that /actuator/health is UP with ledger, wallet and eventSync
 # all UP, and prints every component. --wait keeps trying for that long (boot.sh: 300). --public also checks
-# https://$BLOCKEVIDENCE_PUBLIC_HOST (blockevidence.me) through Caddy and prints the certificate's issuer and expiry.
+# https://$BLOCKEVIDENCE_PUBLIC_HOST (api.blockevidence.me) through Caddy and prints the certificate's issuer and expiry.
 # --restart-backend-once: if the components are still not UP when the wait runs out, restart the backend ONCE and
 # check again. The event listener reconnects to a restarted peer by itself (EventSyncListener backoff); this is the
 # fallback if it is still backing off long after Fabric came back. Never more than one restart, so it cannot loop.

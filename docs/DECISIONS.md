@@ -1142,3 +1142,16 @@ checked, not assumed. For the network already running on the VM, rejected `reset
 wallet for a binding problem). Chosen: `fabric-rebind.sh`, which recreates only containers and the network on the same
 volumes, after a mandatory backup, and proves it with a before/after diff of everything that must not change.
 
+## D-102 — Frontend on the apex (Vercel), backend on api.blockevidence.me; dns-update.sh never touches apex/www (2026-12-14)
+
+Owner decision: `https://blockevidence.me` (+ `www`) is the Next.js frontend on Vercel, `https://api.blockevidence.me`
+the backend on EC2 behind Caddy. Rejected: keeping the backend on the apex with the frontend on `*.vercel.app` (the
+public face of the project would be the API), and proxying the API through Vercel rewrites (adds a hop, hides the
+client IP from the audit log, ties the API to Vercel's limits). `dns-update.sh` writes only the backend name's A record
+and refuses the apex and `www` outright (lib.sh `backend_host_problem`), because it rewrites whatever name it is given
+on every boot and would otherwise silently point the frontend at the VM. The apex/www records are set by hand once,
+DNS only, to the values Vercel shows. CORS lists the three exact origins (apex, www, `<project>.vercel.app` fallback);
+Spring binds the comma list, `setAllowedOrigins` matches exactly, so no code change. For a VM already serving the apex,
+rejected a hard cut-over (the apex would stop answering the moment Caddy's host changed); chosen an optional
+`BLOCKEVIDENCE_LEGACY_HOSTS` that Caddy serves alongside until the apex record has moved to Vercel, then removed.
+

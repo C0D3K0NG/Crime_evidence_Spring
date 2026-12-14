@@ -130,6 +130,23 @@ network_exists() {
   grep -Fxq -- "$1" <<<"$list"
 }
 
+# --- The backend's public name (D-102) ---
+# backend_host_problem NAME: prints what is wrong with NAME as the backend's public host, nothing if it is fine.
+# Layout: the apex (blockevidence.me) and www.<apex> are the frontend on Vercel; the backend is api.<apex> on this VM.
+# dns-update.sh rewrites the A record of whatever name this allows, so it must never allow the apex or www: that would
+# point the frontend's own record at this instance. "Apex" = fewer than three labels; right for blockevidence.me, not
+# for a multi-label suffix such as example.co.uk (not used here).
+backend_host_problem() {
+  local h=$1
+  if ! [[ $h =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]]; then
+    echo "is not a lowercase DNS name such as api.blockevidence.me"
+  elif [[ $h != *.*.* ]]; then
+    echo "is a zone apex, which belongs to the frontend on Vercel (D-102); use api.$h"
+  elif [[ $h == www.* ]]; then
+    echo "is the www name, which belongs to the frontend on Vercel (D-102); use api.${h#www.}"
+  fi
+}
+
 # --- Port exposure (docs/bugs/fabric-ports-on-all-interfaces.md) ---
 # /etc/docker/daemon.json for the VM, written by vm-setup.sh and fabric-rebind.sh. Measured on Docker 29.10.2:
 #   "ip" only sets the default bind address for Docker's built-in `bridge` network. A port published WITHOUT a host IP

@@ -113,13 +113,14 @@ Each row is closed by the R- or V-check named.
 | `fabric-up.sh` end to end on a fresh host (network, channel, chaincode 1.3, registrar, enrollment) | never run from scratch locally (it refuses an existing network; a second Fabric would not fit the local disk) | R4 |
 | The checkpoint write and signer check on EC2 | local only | R5 |
 | systemd boot and shutdown (`blockevidence.service`, `boot.sh`, `stop-all.sh`) on a real stop/start | WSL is not booted by systemd the same way; only `systemd-analyze verify` and a manual run were done | R8, R10 |
-| IMDSv2 and the real Cloudflare DNS update for `blockevidence.me`, DNS propagation | tested against fake IMDS/Cloudflare stand-ins (EC2-L.18); the real token and zone were never used here | R3, R10 |
-| The Let's Encrypt certificate for `blockevidence.me` | locally Caddy used its own internal CA | R8 |
+| IMDSv2 and the real Cloudflare DNS update for `api.blockevidence.me`, DNS propagation | (the apex record was updated for real on 14 Dec 2026; the `api` record and the refusal of apex/www only against stand-ins, EC2-L.27) | R10b |
+| The api/apex split: Caddy serving `api.` (plus the legacy apex during the switch), the apex and `www` on Vercel with Cloudflare DNS-only records, `www` → apex redirect | Caddy config checked with `caddy adapt` and CORS with local preflights only (EC2-L.28/29); Vercel's domain checks and certificates never exercised | R10b, R11, R11b |
+| The Let's Encrypt certificate for `api.blockevidence.me` (Caddy) | locally Caddy used its own internal CA | R8 |
 | Security group plus Docker's 127.0.0.1 default bind: only 22/80/443 reachable from outside | `daemon.json` was written in a container without systemd; never applied to a real daemon | R7 |
 | Swap file and `vm.swappiness` | skipped inside the test container | R2 |
 | Memory headroom of the whole stack on 8 GiB | measured nowhere; Docker Desktop here has 4 GB | R9 |
 | The real client IP in the audit log through Docker's port publishing and Caddy | locally the client is the host itself | V11 |
-| The live frontend (Vercel build, CORS from the production domain, the V1-V11 workflow in a browser) | only a local `next build` and local preflights | V1-V11 |
+| The live frontend at `https://blockevidence.me` (Vercel build, CORS from the apex/www/vercel.app origins, the V1-V11 workflow in a browser) | only a local `next build` and local preflights | V1-V11 |
 | `reset-all.sh` and `chaincode-upgrade.sh` past their typed confirmations | destructive / irreversible, so deliberately stopped at the confirmation locally | not planned; run only when needed, with a fresh backup |
 | Restoring from a backup (runbook section 8) | never rehearsed anywhere | not planned before the demo; stated as a gap in the report |
 | m7i-flex.large launching under the Free plan in ap-south-1 | AWS docs list it as eligible; not observed | R1 |

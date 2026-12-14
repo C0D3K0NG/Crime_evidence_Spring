@@ -41,7 +41,9 @@ instance stop ─ systemd ─ ExecStop: deploy/stop-all.sh
 request ─ internet :443 ─ caddy (TLS, sets X-Forwarded-For) ─ edge ─ backend:8080 ─ RemoteIpValve trusts only
           172.30.0.10 (section 1) ─ ... ─ FabricLedgerService ─ fabric_test ─ peer0.org1.example.com:7051
 
-operator (sudo, over SSH): vm-setup.sh (once; daemon.json default-network-opts -> loopback bindings) ->
+public names (D-102): browser -> https://blockevidence.me (Vercel, static Next.js) -> XHR https://api.blockevidence.me
+  -> Caddy (172.30.0.10) -> backend:8080. dns-update.sh writes only api.'s A record; apex/www point at Vercel (by hand).
+operator (sudo, over SSH to api.blockevidence.me): vm-setup.sh (once; daemon.json default-network-opts -> loopback bindings) ->
   [fabric-rebind.sh, once, only for a network created before that: restart -> evidence -> backup -> stop -> daemon ->
   rm containers + fabric_test -> network.sh up + CAs (same volumes) -> fabric-restart -> app -> compare] ->
   fabric-up.sh [--resume-from 6|7|8: verify_through N-1 (log reached N +

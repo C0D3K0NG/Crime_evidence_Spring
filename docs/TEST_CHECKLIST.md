@@ -2939,6 +2939,9 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.24 | Port binding on the VM's versions (docker:29-dind = Docker 29.10.2, Compose v5.8.1): with vm-setup's old daemon.json, Fabric-style ports on a user network bind 0.0.0.0 + [::] (bug reproduced); with `default-network-opts` they bind 127.0.0.1 only, merged with compose driver_opts, accepted by Compose in fabric-up's order and on a second `up`; backend path by container name works, outside refused | PASS (docs/bugs/fabric-ports-on-all-interfaces.md) |
 | EC2-L.25 | `deploy/tests/exposure-test.sh --fake` (VM's reported bindings + edge cases); real `health-check.sh` on the local network: health printed first, then the exposure stage fails listing 40 `EXPOSED:` lines (Docker Desktop binds everywhere), exit 1 | PASS: 6 passed, 0 failed; real run as expected |
 | EC2-L.26 | `fabric-rebind.sh` on the local network (BE_REBIND_SKIP_DAEMON=1): N1 foreign container -> refused, nothing changed; P1 recreate -> ledger height+hashes, chaincode, crypto, CA DBs, wallet, volumes `same`; backend healthy; smoke write passes afterwards | PASS (first attempt failed at step 7 with a wrong test hook, recovered with the ROLLBACK path, ledger identical; see bug doc) |
+| EC2-L.27 | `dns-update.sh` with the api/apex split, against the IMDS + Cloudflare stand-ins seeded with an apex A record (EC2 IP) and a `www` CNAME: host = apex and host = www refused with 0 API calls; host = api creates / leaves / updates ONLY `api.blockevidence.me` (every call has `name=api.blockevidence.me`), apex and www records byte-identical afterwards; token in output: 0 | PASS (docs/features/api-subdomain-split.md) |
+| EC2-L.28 | `caddy adapt` (caddy:2.11.9) of deploy/Caddyfile: `BLOCKEVIDENCE_LEGACY_HOSTS` empty -> host match `[api.blockevidence.me]`; set to `blockevidence.me` -> `[api.blockevidence.me, blockevidence.me]`; protocols h1 h2 both times | PASS |
+| EC2-L.29 | Live CORS on the local prod-overlay backend (real-ledger guard on) with `https://blockevidence.me,https://www.blockevidence.me,https://blockevidence.vercel.app`: those 3 -> 200 + matching Allow-Origin; `http://blockevidence.me`, `https://api.blockevidence.me`, `https://blockevidence.me.evil.com`, `https://evil.example`, a per-deployment vercel.app URL -> 403, no header | PASS |
 | EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
@@ -3056,8 +3059,8 @@ resolved with the date.
 - [ ] **R2 vm-setup:** `$ sudo deploy/vm-setup.sh` exits 0; a second run says "already…/kept" everywhere.
       Pass when: `$ free -h` shows `Swap: 4.0Gi`; `$ sudo cat /etc/docker/daemon.json` shows `"ip": "127.0.0.1"`;
       `$ sudo stat -c '%a %U' /opt/blockevidence/.env` prints `600 root`.
-- [ ] **R3 DNS (Cloudflare):** `$ sudo deploy/dns-update.sh --wait-dns` prints `Cloudflare record OK: blockevidence.me
-      A <ip> (DNS only, TTL 60)`, `blockevidence.me is delegated to Cloudflare`, and `blockevidence.me resolves to <ip>`;
+- [ ] **R3 DNS (Cloudflare):** `$ sudo deploy/dns-update.sh --wait-dns` prints `Cloudflare record OK: api.blockevidence.me
+      A <ip> (DNS only, TTL 60)`, `blockevidence.me is delegated to Cloudflare`, and `api.blockevidence.me resolves to <ip>`;
       that ip = `$ curl -s https://checkip.amazonaws.com`. In the Cloudflare dashboard the record shows a grey cloud
       (DNS only). A second run prints `already correct`.
 - [ ] **R3b detection test (before R4):** `$ bash deploy/tests/container-detection-test.sh --fake` and
@@ -3086,26 +3089,36 @@ resolved with the date.
       docker-proxy) on `0.0.0.0` or `[::]`.
       `$ sudo ss -ltnH | awk '{print $4}' | sort -u`: everything except `:22`, `:80`, `:443` is on `127.0.0.1` / `[::1]`
       / `127.0.0.53` / `127.0.0.54` (the system resolver).
-      `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection blockevidence.me -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`
-      prints `False` for every port; `PS> (Test-NetConnection blockevidence.me -Port 443).TcpTestSucceeded` prints `True`.
+      `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection api.blockevidence.me -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`
+      prints `False` for every port; `PS> (Test-NetConnection api.blockevidence.me -Port 443).TcpTestSucceeded` prints `True`.
 - [ ] **R8 service + certificate:** `$ sudo systemctl enable --now blockevidence` (after copying the unit), then
       `$ systemctl is-active blockevidence` prints `active`, and `$ sudo deploy/health-check.sh --public` exits 0 with
-      `issuer=... Let's Encrypt` and a `notAfter` about 90 days out. A browser shows a valid padlock.
+      `issuer=... Let's Encrypt` and a `notAfter` about 90 days out, for `api.blockevidence.me`. A browser shows a valid padlock.
 - [ ] **R9 memory:** with everything up and idle: `$ free -h` and
       `$ sudo docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'`. Paste both. Pass when "available"
       is above ~1.5 GiB and swap used is below ~0.5 GiB. Repeat once during V4 (an upload) and note the peak.
 - [ ] **R10 stop/start cycle:** Stop the instance in the console, wait until *Stopped*, Start it. Note the old and new
-      public IP. Within 5 minutes of *Running*: `https://blockevidence.me/actuator/health` is UP in the browser,
+      public IP. Within 5 minutes of *Running*: `https://api.blockevidence.me/actuator/health` is UP in the browser,
       `$ journalctl -u blockevidence -b --no-pager | grep -E "===|FAILED|everything is up"` shows all 4 steps ok and
       `everything is up`, and the ledger height is unchanged (the `fabric-restart` line in the journal).
 
 ### Live site (runbook step 5: Vercel, CORS, smoke test)
 
-- [ ] **R11 CORS:** after editing `.env` and `$ sudo deploy/update.sh --no-pull`, the preflight from runbook 5.2 shows
-      `Access-Control-Allow-Origin: https://<project>.vercel.app`, and the same request with
+- [ ] **R10b switch to api. (runbook 5.0, a VM set up before D-102):** `dns-update.sh --wait-dns` prints `create A
+      api.blockevidence.me` and nothing about the apex; after `systemctl restart blockevidence`,
+      `https://api.blockevidence.me/actuator/health` and (still) `https://blockevidence.me/actuator/health` both answer
+      `{"status":"UP"}`; `openssl s_client` shows `subject=CN = api.blockevidence.me`, issuer Let's Encrypt.
+- [ ] **R11 CORS:** after `$ sudo deploy/update.sh --no-pull`, the preflight from runbook 5.2 shows
+      `Access-Control-Allow-Origin` equal to the request's origin for each of `https://blockevidence.me`,
+      `https://www.blockevidence.me` and `https://<project>.vercel.app`, and the same request with
       `-H "Origin: https://example.com"` gives `403`.
-- [ ] **V1** landing page over https, no console errors
-- [ ] **V2** login goes to `https://blockevidence.me/api/auth/login` → 200
+- [ ] **R11b apex on Vercel (runbook 5.3):** Vercel → Domains shows *Valid Configuration* for `blockevidence.me` and
+      `www.blockevidence.me`; `PS> nslookup blockevidence.me 1.1.1.1` gives Vercel's IP; `nslookup
+      api.blockevidence.me 1.1.1.1` still gives the instance; `www` answers 308 → `https://blockevidence.me/`; Cloudflare
+      shows a grey cloud on `@`, `www` and `api`. Then (5.4) `BLOCKEVIDENCE_LEGACY_HOSTS` removed and
+      `health-check.sh --public` passes.
+- [ ] **V1** `https://blockevidence.me` landing page over https (and `www` redirects to it), no console errors
+- [ ] **V2** login goes to `https://api.blockevidence.me/api/auth/login` → 200
 - [ ] **V3** case created (case number: ______)
 - [ ] **V4** evidence registered (id: EV-______)
 - [ ] **V5** Verify Integrity → VERIFIED

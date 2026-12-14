@@ -1,7 +1,7 @@
 #!/bin/bash
 # deploy/boot.sh - what blockevidence.service runs on every boot (and `sudo systemctl start blockevidence` by hand).
 #
-# In order:  1 dns-update.sh --wait-dns      point blockevidence.me (Cloudflare A record) at this boot's new public IP
+# In order:  1 dns-update.sh --wait-dns      point api.blockevidence.me (Cloudflare A record) at this boot's new IP
 #            2 fabric-restart.sh              start the existing network (never recreates it)
 #            3 docker compose up -d           Postgres, IPFS, backend, Caddy (base + prod overlay), no rebuild
 #            4 health-check.sh                ADMIN health (ledger/wallet/eventSync UP) and the public https URL

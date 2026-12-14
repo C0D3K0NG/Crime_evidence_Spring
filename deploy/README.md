@@ -5,8 +5,12 @@ Real Hyperledger Fabric, the Spring Boot backend, Postgres, IPFS (`--offline`) a
 refuses to start if it does (`BLOCKEVIDENCE_REQUIRE_REAL_LEDGER`, RealLedgerGuard).
 
 Every command is meant to be copied and pasted as is. `PS>` marks a command for **Windows PowerShell on your laptop**.
-`$` marks a command for **the EC2 instance**, run over SSH as `ubuntu`. The public name is
-**`blockevidence.me`** (registered at Namecheap, DNS hosted by Cloudflare; D-099). `<project>` is your Vercel project name.
+`$` marks a command for **the EC2 instance**, run over SSH as `ubuntu`. The domain is **`blockevidence.me`**
+(registered at Namecheap, DNS hosted by Cloudflare; D-099), split in two (D-102):
+- **`https://blockevidence.me`** (and `www.blockevidence.me`): the Next.js frontend, on **Vercel**.
+- **`https://api.blockevidence.me`**: the backend on this instance, behind Caddy. Also the SSH name.
+
+`<project>` is your Vercel project name.
 
 | Step | What | Time |
 |---|---|---|
@@ -15,7 +19,7 @@ Every command is meant to be copied and pasted as is. `PS>` marks a command for 
 | [2](#2-cloudflare-dns-for-blockevidenceme) | Cloudflare DNS: zone active, Zone ID, API token | 5 min |
 | [3](#3-vm-setup-and-the-fabric-checkpoint) | `vm-setup.sh`, then the **FABRIC CHECKPOINT** (Fabric, one real write, backup on your laptop) | 30-40 min |
 | [4](#4-backend-postgres-ipfs-and-caddy-public-https) | Public HTTPS (Caddy), the boot service, ADMIN health check | 10 min |
-| [5](#5-vercel-frontend-and-cors) | Vercel frontend, CORS, and the live smoke test (V1-V13) | 30 min |
+| [5](#5-vercel-frontend-and-cors) | (5.0 switch an older VM to `api.`), Vercel frontend, CORS, `blockevidence.me` on Vercel, the live smoke test (V1-V13) | 45 min |
 | [6](#6-daily-use-stop-start-redeploy-back-up) | Daily use: stop, start, redeploy, back up | - |
 | [7](#7-troubleshooting) | Troubleshooting | - |
 | [8](#8-restore-from-a-backup-not-rehearsed) | Restore from a backup (not rehearsed) | - |
@@ -151,13 +155,13 @@ PS> ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@<Public IPv4 DNS>
 ```
 
 Answer `yes` to the host-key question. From step 2 on, use the stable name instead:
-`ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@blockevidence.me`.
+`ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@api.blockevidence.me` (the apex belongs to Vercel).
 
 Optional, so you can type `ssh blockevidence`: add this to `$HOME\.ssh\config`:
 
 ```
 Host blockevidence
-    HostName blockevidence.me
+    HostName api.blockevidence.me
     User ubuntu
     IdentityFile ~/.ssh/blockevidence-key.pem
 ```
@@ -170,8 +174,10 @@ Host blockevidence
 ## 2. Cloudflare DNS for blockevidence.me
 
 `blockevidence.me` is registered at Namecheap with its nameservers moved to Cloudflare (`cheryl.ns.cloudflare.com`,
-`zeus.ns.cloudflare.com`). On every boot, `deploy/dns-update.sh` points one **A record** for `blockevidence.me` at the
-instance's current public IP, as **DNS only** (grey cloud) with **TTL 60**. Not proxied: Caddy holds the Let's
+`zeus.ns.cloudflare.com`). On every boot, `deploy/dns-update.sh` points one **A record** for **`api.blockevidence.me`**
+at the instance's current public IP, as **DNS only** (grey cloud) with **TTL 60**. It never reads or writes any other
+name, and refuses to run if `BLOCKEVIDENCE_PUBLIC_HOST` is the apex or `www`: those two records point at Vercel and
+you set them by hand once (step 5.3). Not proxied: Caddy holds the Let's
 Encrypt certificate itself, and the audit log must see the visitor's real IP.
 
 In the Cloudflare dashboard (<https://dash.cloudflare.com> → `blockevidence.me`):
@@ -186,13 +192,12 @@ In the Cloudflare dashboard (<https://dash.cloudflare.com> → `blockevidence.me
    into `vm-setup.sh`'s hidden prompt, or into `/opt/blockevidence/.env` with nano. Never into the repo, a chat or a
    screenshot. When it expires, create a new one with the same scope and replace the `CLOUDFLARE_API_TOKEN=` line
    (section 7).
-4. **Records (DNS → Records).** For the name `blockevidence.me` itself (shown as `@` / `blockevidence.me`):
-   - **at most one A record.** Creating it is not needed; the script creates or overwrites it. If Cloudflare imported
-     Namecheap's parking records during setup and there are two or more, delete the extras (the script refuses rather
-     than guess which to keep).
-   - **no AAAA record and no CNAME** for that name. The instance has no IPv6, and Let's Encrypt tries IPv6 first.
-   - If there is a **CAA** record, it must allow `letsencrypt.org`.
-   - Other names (`www`, mail records) do not matter.
+4. **Records (DNS → Records).** For **`api`** (`api.blockevidence.me`):
+   - **at most one A record.** Creating it is not needed; the script creates or overwrites it. If there are two or
+     more, delete the extras (the script refuses rather than guess which to keep).
+   - **no AAAA record and no CNAME** for `api`. The instance has no IPv6, and Let's Encrypt tries IPv6 first.
+   - If there is a **CAA** record, it must allow `letsencrypt.org` (Caddy and Vercel both use Let's Encrypt).
+   - The apex (`@`) and `www` are Vercel's (step 5.3). Leave mail records alone.
 5. SSL/TLS settings in Cloudflare do not apply: they only affect proxied (orange-cloud) records.
 
 ---
@@ -209,7 +214,8 @@ $ sudo deploy/vm-setup.sh
 ```
 
 `vm-setup.sh` takes about 3-5 minutes. It asks for the Cloudflare **Zone ID** and the **API token** (hidden as you
-type); `BLOCKEVIDENCE_PUBLIC_HOST` is set to `blockevidence.me` without asking.
+type); `BLOCKEVIDENCE_PUBLIC_HOST` is set to `api.blockevidence.me` without asking, and the CORS list to
+`https://blockevidence.me,https://www.blockevidence.me`.
 
 *Alternative to the prompts:* write the two Cloudflare values into the file with nano **before** running
 `vm-setup.sh`. It keeps every key that already has a value, generates the rest, and resets the file to root:root 0600:
@@ -234,8 +240,8 @@ changes a value already in the `.env`.
 $ sudo deploy/dns-update.sh --wait-dns
 ```
 
-Expected: `Cloudflare: create A blockevidence.me -> <ip>` (or `update` / `already correct`), `Cloudflare record OK`,
-`blockevidence.me is delegated to Cloudflare`, then `blockevidence.me resolves to <ip> at 1.1.1.1 8.8.8.8`. A
+Expected: `Cloudflare: create A api.blockevidence.me -> <ip>` (or `update` / `already correct`), `Cloudflare record OK`,
+`blockevidence.me is delegated to Cloudflare`, then `api.blockevidence.me resolves to <ip> at 1.1.1.1 8.8.8.8`. A
 `FAILED` names the cause: a refused token, an unknown Zone ID, or duplicate A records (section 7).
 
 ```bash
@@ -282,7 +288,7 @@ It prints the exact `scp` line. Run it **on your laptop**, from the folder you w
 
 ```powershell
 PS> cd "$HOME\Documents"
-PS> scp -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@blockevidence.me:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
+PS> scp -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@api.blockevidence.me:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
 ```
 
 Then the exposure check. Nothing but SSH may listen on a public address yet (Caddy's 80/443 come in step 4):
@@ -343,10 +349,10 @@ $ journalctl -u blockevidence -b --no-pager | tail -40
 1. Cloudflare DNS update (`dns-update.sh`).
 2. `fabric-restart.sh`, which finds Fabric already up and only checks it.
 3. `docker compose up -d`, which adds Caddy.
-4. The health check: ADMIN health plus `https://blockevidence.me`.
+4. The health check: ADMIN health plus `https://api.blockevidence.me`.
 
 Caddy gets its Let's Encrypt certificate on the first request; that takes a few seconds to a minute. The journal ends
-with `everything is up: https://blockevidence.me`.
+with `everything is up: https://api.blockevidence.me`.
 
 Check it yourself:
 
@@ -360,8 +366,8 @@ $ free -h
 and the last block prints the certificate (`issuer=... Let's Encrypt ...`, `notAfter=...`). Note the memory figures
 from `docker stats` / `free -h`; nobody has measured them on 8 GB yet.
 
-From your laptop, open `https://blockevidence.me/actuator/health` in a browser. It must show `{"status":"UP",...}`
-with a valid padlock. Swagger UI is at `https://blockevidence.me/swagger-ui.html`.
+From your laptop, open `https://api.blockevidence.me/actuator/health` in a browser. It must show
+`{"status":"UP",...}` with a valid padlock. Swagger UI is at `https://api.blockevidence.me/swagger-ui.html`.
 
 The seeded users' shared password, which you need for the frontend:
 
@@ -375,15 +381,62 @@ This is the demo-only login model (DEPLOYMENT_READINESS ops notes): all six role
 
 ## 5. Vercel frontend and CORS
 
-The frontend is a static Next.js site on Vercel. The visitor's browser calls the backend directly at
-`https://blockevidence.me`; Vercel never proxies the API. Two values tie them together, each set on its own side:
+The frontend is a static Next.js site on Vercel, served at **`https://blockevidence.me`** (`www` redirects to it).
+The visitor's browser calls the backend directly at **`https://api.blockevidence.me`**; Vercel never proxies the API.
+Three things tie them together:
 
-| Where | Variable | Value |
+| Where | What | Value |
 |---|---|---|
-| Vercel (build time) | `NEXT_PUBLIC_API_URL` | `https://blockevidence.me`, no trailing slash, no path |
-| EC2 `/opt/blockevidence/.env` | `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` | `https://<project>.vercel.app`, exactly the production domain, no trailing slash |
+| Vercel (build time) | `NEXT_PUBLIC_API_URL` | `https://api.blockevidence.me`, no trailing slash, no path |
+| Cloudflare DNS (by hand, once) | apex `@` and `www` records | the values Vercel shows under Settings → Domains, **DNS only** (grey cloud) |
+| EC2 `/opt/blockevidence/.env` | `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` | `https://blockevidence.me,https://www.blockevidence.me,https://<project>.vercel.app` |
 
-Do step 4 first: the API must already answer on `https://blockevidence.me`.
+Do step 4 first: the API must already answer on `https://api.blockevidence.me`. **A VM set up before this layout
+(the backend on the apex) does 5.0 first**; the steps are in an order that keeps the API reachable throughout.
+
+### 5.0 Switching an existing VM from the apex to api.blockevidence.me (only VMs set up before D-102)
+
+Run 1-4 together, without rebooting in between: after `git pull`, `dns-update.sh` refuses the apex, so the boot
+service fails until the `.env` names `api.blockevidence.me`.
+
+1. On the laptop, switch SSH to the new name now (the apex will stop pointing here in 5.3): in `$HOME\.ssh\config`,
+   `HostName api.blockevidence.me`. Use `ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@api.blockevidence.me`
+   once `api` resolves (after 3), and answer `yes` to the host-key question: it is the same instance, the same key.
+2. Pull the code and point the `.env` at the new layout. `BLOCKEVIDENCE_LEGACY_HOSTS` keeps Caddy serving the apex
+   too, until DNS has moved:
+
+   ```bash
+   $ cd ~/blockevidence && git pull --ff-only && git log --oneline -1
+   $ sudo sed -i 's|^BLOCKEVIDENCE_PUBLIC_HOST=.*|BLOCKEVIDENCE_PUBLIC_HOST=api.blockevidence.me|' /opt/blockevidence/.env
+   $ sudo sed -i 's|^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=.*|BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=https://blockevidence.me,https://www.blockevidence.me|' /opt/blockevidence/.env
+   $ sudo grep -q '^BLOCKEVIDENCE_LEGACY_HOSTS=' /opt/blockevidence/.env || echo 'BLOCKEVIDENCE_LEGACY_HOSTS=blockevidence.me' | sudo tee -a /opt/blockevidence/.env >/dev/null
+   $ sudo grep -E '^(BLOCKEVIDENCE_PUBLIC_HOST|BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS|BLOCKEVIDENCE_LEGACY_HOSTS)=' /opt/blockevidence/.env
+   ```
+
+   Expect exactly three lines: `...PUBLIC_HOST=api.blockevidence.me`, the two-origin CORS line,
+   `...LEGACY_HOSTS=blockevidence.me`. (None of the three is a secret.)
+3. Create the `api` record (the apex record is not touched):
+
+   ```bash
+   $ sudo deploy/dns-update.sh --wait-dns
+   ```
+
+   Expect `Cloudflare: create A api.blockevidence.me -> <ip> (DNS only, TTL 60)` and
+   `api.blockevidence.me resolves to <ip> at 1.1.1.1 8.8.8.8`.
+4. Restart through the boot service. Compose recreates Caddy (now serving both names) and the backend (new CORS):
+
+   ```bash
+   $ sudo systemctl restart blockevidence
+   $ journalctl -u blockevidence -b --no-pager | tail -20        # ends: everything is up: https://api.blockevidence.me
+   $ sudo deploy/health-check.sh --public                         # "certificate: issuer=... Let's Encrypt ..."
+   $ echo | openssl s_client -connect api.blockevidence.me:443 -servername api.blockevidence.me 2>/dev/null | openssl x509 -noout -subject -issuer -enddate
+   $ curl -s https://api.blockevidence.me/actuator/health; echo; curl -s https://blockevidence.me/actuator/health; echo
+   ```
+
+   `subject=CN = api.blockevidence.me`, an `issuer` naming Let's Encrypt, and `{"status":"UP"}` from **both** URLs.
+   The old name still works at this point.
+
+Then continue with 5.1-5.3. Step 5.3 moves the apex to Vercel; step 5.4 removes the legacy name afterwards.
 
 ### 5.1 Create the Vercel project
 
@@ -394,11 +447,11 @@ Do step 4 first: the API must already answer on `https://blockevidence.me`.
 
    | Setting | Value |
    |---|---|
-   | Project Name | for example `blockevidence`. This becomes `https://blockevidence.vercel.app`; if the name is taken, Vercel adds a suffix. The real domain is shown after the first deploy |
+   | Project Name | for example `blockevidence`. This gives `https://blockevidence.vercel.app`; if the name is taken, Vercel adds a suffix |
    | Framework Preset | **Next.js** (detected once the root directory is set) |
    | Root Directory | **Edit → `frontend`** → Continue. This is the most important setting: the repo root is the Spring Boot backend |
    | Build and Output Settings | leave every default (`next build`, `.next`, install = `npm install`, which uses `frontend/package-lock.json`) |
-   | Environment Variables | Key `NEXT_PUBLIC_API_URL`, Value `https://blockevidence.me` → **Add** |
+   | Environment Variables | Key `NEXT_PUBLIC_API_URL`, Value **`https://api.blockevidence.me`** → **Add** |
 
 4. **Deploy.** The build takes 1-2 minutes. If it fails with `NEXT_PUBLIC_API_URL is not set` or `... is not https`,
    the variable is missing or wrong. That message is a deliberate guard (D-07), not a bug: fix the variable and
@@ -407,40 +460,89 @@ Do step 4 first: the API must already answer on `https://blockevidence.me`.
    - **Build and Deployment → Node.js Version → 22.x** → Save. Next 16 needs at least 20.9, and 22 is the LTS.
    - **Environment Variables:** make sure `NEXT_PUBLIC_API_URL` is ticked for **Production and Preview**. Without it a
      Preview build fails on the same guard. Preview deployments still cannot *use* the API, because CORS admits
-     only the production domain (D-098).
-   - **Domains:** note the production domain, for example `blockevidence.vercel.app`. This is the one URL you
-     give out and open. The long per-deployment URLs (`blockevidence-git-main-…vercel.app`, `blockevidence-abc123…
-     .vercel.app`) are refused by CORS by design.
+     only the production origins (D-098).
+   - **Domains:** note the `<project>.vercel.app` production domain. It is the fallback in CORS; the long
+     per-deployment URLs (`blockevidence-git-main-…vercel.app`, `blockevidence-abc123….vercel.app`) are refused by
+     design.
 
 `NEXT_PUBLIC_API_URL` is baked into the JavaScript at build time. If you change it, you must **redeploy**
 (Deployments → ⋯ → Redeploy); saving the variable is not enough. Each `git push` to `main` redeploys the site
 automatically.
 
-### 5.2 Allow the production domain in CORS (on the instance)
+### 5.2 Add the vercel.app fallback to CORS (on the instance)
 
 ```bash
-$ sudo sed -i 's|^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=.*|BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=https://<project>.vercel.app|' /opt/blockevidence/.env
+$ sudo sed -i 's|^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=.*|BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=https://blockevidence.me,https://www.blockevidence.me,https://<project>.vercel.app|' /opt/blockevidence/.env
 $ sudo grep '^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=' /opt/blockevidence/.env
 $ cd ~/blockevidence && sudo deploy/update.sh --no-pull
 ```
 
-The value is exactly the address-bar origin: `https://`, the host, nothing after it. A trailing `/`, a path, `http://`
-or `*` makes the startup guard refuse to start the backend (section 7 shows how to read the message). `update.sh
---no-pull` recreates only the backend and Caddy with the new `.env`, then runs the health check.
+Each origin is exactly an address-bar origin: `https://`, the host, nothing after it; commas between them, no
+spaces. A trailing `/`, a path, `http://` or `*` makes the startup guard refuse to start the backend (section 7 shows
+how to read the message). `update.sh --no-pull` recreates only the backend and Caddy with the new `.env`, then runs
+the health check.
 
-Check that the preflight now admits the site, from PowerShell:
+Check the preflight from PowerShell, once per origin (`https://blockevidence.me`, `https://www.blockevidence.me`,
+`https://<project>.vercel.app`):
 
 ```powershell
-PS> curl.exe -s -o NUL -D - -X OPTIONS "https://blockevidence.me/api/auth/login" -H "Origin: https://<project>.vercel.app" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
+PS> curl.exe -s -o NUL -D - -X OPTIONS "https://api.blockevidence.me/api/auth/login" -H "Origin: https://blockevidence.me" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
 ```
 
-Expected: `HTTP/1.1 200` with `Access-Control-Allow-Origin: https://<project>.vercel.app`. With any other `Origin`
-there is no such header, or a `403 Invalid CORS request`.
+Expected: `HTTP/1.1 200` with `Access-Control-Allow-Origin: <that origin>`. Any other `Origin` (for example
+`https://evil.example`) gets `403 Invalid CORS request` and no such header. Now `https://<project>.vercel.app` already
+works end to end: open it and log in.
 
-### 5.3 Post-deploy smoke test (on the live URLs)
+### 5.3 Put blockevidence.me and www on Vercel (Vercel + Cloudflare)
 
-Run this after the first deploy, after every redeploy that matters, and before the demo. Use the **production
-domain** in a normal browser window. Every seeded account shares one password: read it on the instance with
+1. Vercel → the project → **Settings → Domains → Add Domain** → `blockevidence.me` → Add. When Vercel offers the
+   `www` variant, choose to **add `www.blockevidence.me` and redirect it to `blockevidence.me`** (the apex is the
+   primary name). If it does not offer it, add `www.blockevidence.me` separately and set **Redirect to**
+   `blockevidence.me` (308).
+2. Both rows now say **Invalid Configuration** and show the records they need. **Copy the values Vercel shows**;
+   they are typically an **A** record for the apex (an IP such as `216.198.79.1` or `76.76.21.21`) and a **CNAME** for
+   `www` (`cname.vercel-dns.com.` or a project-specific `….vercel-dns-0xx.com.`). If Vercel also asks for a **TXT**
+   record named `_vercel` (domain verification), add it exactly as shown.
+3. Cloudflare → `blockevidence.me` → **DNS → Records**:
+   - **www:** **Add record** → Type **CNAME**, Name `www`, Target = Vercel's value, Proxy status **DNS only** (grey
+     cloud), TTL Auto → Save. If a `www` record already exists, **Edit** it to these values instead.
+   - **Apex:** **Edit** the existing **A** record named `blockevidence.me` (`@`, content = this instance's IP) →
+     IPv4 address = Vercel's value, Proxy status **DNS only**, TTL Auto → Save. Editing in place is the "remove the old
+     apex record": there is never a moment with no apex record. The backend is unaffected; it lives on `api`.
+   - No **AAAA** record for `@` or `www` (delete one if present: Vercel's instructions use IPv4 only).
+   - Do not touch the `api` record; `dns-update.sh` owns it.
+
+   (Alternative to the apex A record: a **CNAME** `@` → Vercel's CNAME target; Cloudflare flattens it at the apex.
+   Use one or the other, never both.)
+4. Wait until Vercel → Domains shows **Valid Configuration** for both rows (usually 1-5 minutes; TTL 60 on the old
+   record). Vercel then issues their certificates itself. Check from PowerShell:
+
+   ```powershell
+   PS> nslookup blockevidence.me 1.1.1.1          # Vercel's IP, not the instance's
+   PS> nslookup www.blockevidence.me 1.1.1.1      # an alias to vercel-dns
+   PS> nslookup api.blockevidence.me 1.1.1.1      # still the instance
+   PS> curl.exe -sI https://www.blockevidence.me | findstr /i "HTTP location"   # 308 -> https://blockevidence.me/
+   ```
+
+   Open `https://blockevidence.me`: the landing page, with a padlock.
+
+### 5.4 Remove the legacy name from Caddy (only VMs that did 5.0)
+
+Once `https://blockevidence.me` shows the frontend:
+
+```bash
+$ sudo sed -i '/^BLOCKEVIDENCE_LEGACY_HOSTS=/d' /opt/blockevidence/.env
+$ cd ~/blockevidence && sudo deploy/update.sh --no-pull
+$ sudo deploy/health-check.sh --public
+```
+
+Without this, Caddy would keep trying to renew a certificate for a name that no longer points here (harmless errors
+in its log every day).
+
+### 5.5 Post-deploy smoke test (on the live URLs)
+
+Run this after the first deploy, after every redeploy that matters, and before the demo. Use
+**`https://blockevidence.me`** in a normal browser window. Every seeded account shares one password: read it on the instance with
 `sudo grep '^BLOCKEVIDENCE_DEV_SEED_PASSWORD=' /opt/blockevidence/.env`.
 
 The accounts are `<role>@blockevidence.local`: `collector`, `forensic-analyst`, `prosecutor`, `judge`, `auditor`,
@@ -459,8 +561,8 @@ Everything below writes to the real ledger. These records are permanent; give th
 
 | # | Who | Do | Pass when |
 |---|---|---|---|
-| V1 | anyone | Open `https://<project>.vercel.app` | the landing page loads with a padlock; DevTools (F12) → Console has no CORS or mixed-content errors |
-| V2 | prosecutor | Log in | lands on the dashboard; DevTools → Network shows `POST https://blockevidence.me/api/auth/login` → 200 (not `localhost`) |
+| V1 | anyone | Open `https://blockevidence.me` (and `https://www.blockevidence.me`, which must redirect to it) | the landing page loads with a padlock; DevTools (F12) → Console has no CORS or mixed-content errors |
+| V2 | prosecutor | Log in | lands on the dashboard; DevTools → Network shows `POST https://api.blockevidence.me/api/auth/login` → 200 (not `localhost`) |
 | V3 | prosecutor | Cases → new case: number e.g. `DEMO-001`, a title, *Lead officer user ID* = the collector's id → **Create** | the case is listed |
 | V4 | collector | Log in → Evidence → new: *Case Number* `DEMO-001`, a type, a description, a small file (image or PDF) → **Register Evidence** | the evidence page opens with an `EV-…` id, version 1 |
 | V5 | collector | On that evidence: **Verify Integrity** | `VERIFIED` (file hash = the ledger's hash) |
@@ -481,7 +583,7 @@ Report it; don't change settings at random.
 **V12 and V13 from PowerShell.** These commands never print the password or the token:
 
 ```powershell
-PS> $base = "https://blockevidence.me"
+PS> $base = "https://api.blockevidence.me"
 PS> function Get-BeToken($email) {
     $c = Get-Credential -UserName $email -Message "BlockEvidence seed password"
     $b = @{ email = $c.UserName; password = $c.GetNetworkCredential().Password } | ConvertTo-Json
@@ -517,7 +619,7 @@ EC2 → Instances → tick **blockevidence**, checking the Name column → **Ins
 On boot `blockevidence.service` runs by itself: Cloudflare's A record gets the new IP → it waits for DNS → Fabric restarts on its
 existing ledger → Postgres, IPFS, backend and Caddy start → the health check runs. **Allow 3-5 minutes**, then:
 
-- Browser: `https://blockevidence.me/actuator/health` shows `UP`.
+- Browser: `https://api.blockevidence.me/actuator/health` shows `UP`.
 - Or SSH in (`ssh blockevidence`) and run:
 
   ```bash
@@ -535,7 +637,8 @@ disk, and the ledger with it. The shutdown runs `deploy/stop-all.sh` (Caddy and 
 orderer and CAs, then Postgres and IPFS), so no ledger submission is cut off halfway. While the instance is stopped,
 compute is not billed but the 30 GiB disk is.
 
-The next start gets a **new public IP**. `blockevidence.me` follows it automatically (TTL 60). If you SSH by IP, take the new one
+The next start gets a **new public IP**. `api.blockevidence.me` follows it automatically (TTL 60); the apex and
+`www` point at Vercel and never change. If you SSH by IP, take the new one
 from the console.
 
 ### Redeploy after you change the code
@@ -612,7 +715,7 @@ $ sudo docker logs --tail 50 orderer.example.com
 
 ```bash
 $ sudo docker logs --tail 80 blockevidence-caddy-1 2>&1 | grep -iE "error|challenge|acme|obtain"
-$ dig +short blockevidence.me
+$ dig +short api.blockevidence.me
 $ curl -s https://checkip.amazonaws.com
 ```
 
@@ -809,7 +912,7 @@ Rough budget:
 | Script | Run | Does | Destroys anything? |
 |---|---|---|---|
 | `vm-setup.sh` | once (safe to repeat) | packages, Docker, Go, Fabric binaries/images, swap, `/opt/blockevidence`, `.env` | no |
-| `dns-update.sh [--wait-dns]` | every boot (automatic) | Cloudflare A record `blockevidence.me` → current public IP (DNS only, TTL 60) | no |
+| `dns-update.sh [--wait-dns]` | every boot (automatic) | Cloudflare A record `api.blockevidence.me` → current public IP (DNS only, TTL 60); refuses the apex and `www` | no |
 | `fabric-up.sh [--resume-from 6\|7\|8 \| --check N]` | once (resume after a stage 6-8 failure) | new network, channel, chaincode, registrar, users enrolled, backend up | no (refuses if anything exists; resume never repeats stages 1-5) |
 | `smoke-ledger-write.sh` | checkpoint, after upgrades | one real write, verified, signer checked | no (adds one permanent test record) |
 | `fabric-restart.sh` | every boot (automatic) | `docker start` of the existing network, then checks it | no |

@@ -1,6 +1,10 @@
 #!/bin/bash
-# deploy/dns-update.sh - points BLOCKEVIDENCE_PUBLIC_HOST (blockevidence.me) at this instance's CURRENT public IPv4,
-# through the Cloudflare API (D-099).
+# deploy/dns-update.sh - points BLOCKEVIDENCE_PUBLIC_HOST (api.blockevidence.me, the backend) at this instance's
+# CURRENT public IPv4, through the Cloudflare API (D-099, D-102).
+#
+# It reads and writes ONLY the records named exactly BLOCKEVIDENCE_PUBLIC_HOST. It refuses to run for the apex or
+# www.<apex> (lib.sh backend_host_problem): those records belong to the frontend on Vercel and are maintained by hand
+# in the Cloudflare dashboard, never by this script.
 #
 #   sudo deploy/dns-update.sh [--wait-dns]
 #
@@ -37,8 +41,8 @@ DNS_WAIT=${DNS_WAIT_SECONDS:-180}
 
 stage "configuration from $BE_ENV_FILE"
 host=$(require_env BLOCKEVIDENCE_PUBLIC_HOST)
-[[ $host =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] ||
-  die "BLOCKEVIDENCE_PUBLIC_HOST='$host' is not a lowercase DNS name such as blockevidence.me"
+problem=$(backend_host_problem "$host")
+[ -z "$problem" ] || die "BLOCKEVIDENCE_PUBLIC_HOST='$host' $problem. Nothing was sent to Cloudflare"
 zone=$(require_env CLOUDFLARE_ZONE_ID)
 [[ $zone =~ ^[0-9a-f]{32}$ ]] ||
   die "CLOUDFLARE_ZONE_ID is not 32 hex characters (Cloudflare dashboard -> blockevidence.me -> Overview -> API -> Zone ID)"
@@ -131,7 +135,7 @@ if (( wait_dns )); then
   stage "public DNS: delegation and propagation"
   # Without dig every check below would read as "DNS not ready", which is misleading; vm-setup.sh installs dnsutils.
   command -v dig >/dev/null || { warn "dig is not installed (sudo apt-get install -y dnsutils); skipped the DNS checks"; exit 0; }
-  apex=$(awk -F. '{print $(NF-1)"."$NF}' <<<"$host")
+  apex=$(awk -F. '{print $(NF-1)"."$NF}' <<<"$host")   # only to READ the delegation (NS); never written
   ns=$(dig +short +time=3 +tries=2 NS "$apex" @1.1.1.1 2>/dev/null | tr '\n' ' ' || true)
   if [[ $ns == *ns.cloudflare.com* ]]; then
     info "$apex is delegated to Cloudflare: $ns"

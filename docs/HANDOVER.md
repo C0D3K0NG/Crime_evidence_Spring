@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (j) — FEATURE: backend on api.blockevidence.me, frontend on the apex (Vercel), D-102
+- **Did:** dns-update.sh manages only the backend host and refuses apex/www; Caddy `BLOCKEVIDENCE_LEGACY_HOSTS` for a gap-free switch; vm-setup defaults (api host, CORS apex+www); runbook 5.0-5.5; EC2-L.27-29, R10b/R11/R11b, KNOWN_GAPS F.
+- **Left:** owner runs runbook 5.0 (switch), 5.1-5.4 (Vercel, CORS, domains, remove legacy), then V1-V13.
+- **Broken:** nothing known; real Cloudflare/Vercel/Let's Encrypt for api. unproven until R10b/R11b.
+- **Watch out for:** after `git pull` on the VM, edit .env (host=api) BEFORE any reboot, or dns-update.sh refuses the apex and boot fails; SSH now via api.blockevidence.me.
+
 ## 2026-12-14 (i) — BUG fixed: Fabric ports on 0.0.0.0/[::] on EC2 (+ exposure check, fabric-rebind.sh, key name)
 - **Did:** daemon.json `default-network-opts` (loopback for user networks), vm-setup/fabric-up checks, health-check "exposure" stage + exposure-test.sh, new fabric-rebind.sh (in-place, same volumes, before/after proof), runbook key file → blockevidence-key.pem; D-101, bug doc, EC2-L.24-26, R6b/R7.
 - **Left:** owner runs `fabric-rebind.sh` on the VM (R6b), then step 4 (boot service + Caddy), step 5 (Vercel + CORS), V1-V13.

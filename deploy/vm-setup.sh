@@ -9,7 +9,7 @@
 # value already in the .env. It does not start Fabric or the application (that is deploy/fabric-up.sh).
 #
 # Asks for the Cloudflare Zone ID and API token the first time (the token is read without echo and never printed);
-# BLOCKEVIDENCE_PUBLIC_HOST defaults to blockevidence.me (D-099). For a non-interactive run, export CLOUDFLARE_ZONE_ID
+# BLOCKEVIDENCE_PUBLIC_HOST defaults to api.blockevidence.me (D-099, D-102: the apex is the frontend on Vercel). For a non-interactive run, export CLOUDFLARE_ZONE_ID
 # and CLOUDFLARE_API_TOKEN instead. Keys already in the .env (for example written by hand with nano) are kept.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -199,12 +199,15 @@ env_add BLOCKEVIDENCE_DEV_SEED_PASSWORD "$(openssl rand -base64 18)" \
 env_add FABRIC_HOST_DIR "$BE_FABRIC_DIR" "Fabric material mounted read-only into the backend (tls/, service/, wallet/)"
 
 if ! env_has BLOCKEVIDENCE_PUBLIC_HOST; then
-  # The domain is fixed for this project (D-099); the variable only exists so a test or a future domain needs no edit.
-  pub=${BLOCKEVIDENCE_PUBLIC_HOST:-blockevidence.me}
-  [[ $pub =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "BLOCKEVIDENCE_PUBLIC_HOST='$pub' is not a lowercase DNS name"
-  env_add BLOCKEVIDENCE_PUBLIC_HOST "$pub" "Public name of this VM; Caddy gets its Let's Encrypt certificate for it, dns-update.sh keeps its Cloudflare A record pointed here"
+  # The domain is fixed for this project (D-099, D-102); the variable only exists so a test or a future domain needs no edit.
+  pub=${BLOCKEVIDENCE_PUBLIC_HOST:-api.blockevidence.me}
+  problem=$(backend_host_problem "$pub"); [ -z "$problem" ] || die "BLOCKEVIDENCE_PUBLIC_HOST='$pub' $problem"
+  env_add BLOCKEVIDENCE_PUBLIC_HOST "$pub" "Public name of the backend on this VM; Caddy gets its Let's Encrypt certificate for it, dns-update.sh keeps its Cloudflare A record pointed here (never the apex/www: Vercel's)"
 fi
 host=$(env_get BLOCKEVIDENCE_PUBLIC_HOST)
+problem=$(backend_host_problem "$host")
+[ -z "$problem" ] || die "BLOCKEVIDENCE_PUBLIC_HOST='$host' in $BE_ENV_FILE $problem (deploy/README.md, \"Switching the backend to api.\")"
+apex=${host#*.}
 if ! env_has CLOUDFLARE_ZONE_ID; then
   zid=${CLOUDFLARE_ZONE_ID:-}
   if [ -z "$zid" ] && [ -t 0 ]; then read -r -p "Cloudflare Zone ID of $host (32 hex characters, dashboard -> Overview -> API): " zid; fi
@@ -223,10 +226,10 @@ if ! env_has CLOUDFLARE_API_TOKEN; then
   env_add CLOUDFLARE_API_TOKEN "$tok" "Cloudflare API token (Zone -> DNS -> Edit, $host only) - a SECRET: it can repoint the domain"
   unset tok
 fi
-# Placeholder until the Vercel URL exists (runbook step 5). It is a valid https origin, so the guard accepts it, and it
-# lets nothing in: no browser page is ever served from the API's own origin.
-env_add BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS "https://$host" \
-  "Exact https origin of the Vercel frontend. PLACEHOLDER until runbook step 5 replaces it with https://<project>.vercel.app"
+# The frontend's origins (D-102): the apex and www, both served by Vercel. Runbook step 5 appends the project's
+# https://<project>.vercel.app as a fallback. Exact origins only; everything else is refused.
+env_add BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS "https://$apex,https://www.$apex" \
+  "Exact https origins of the Vercel frontend, comma-separated: apex, www, and (step 5) https://<project>.vercel.app"
 
 stage "done"
 info "Docker:   $(docker --version | cut -d, -f1)  / compose $(docker compose version --short)"
