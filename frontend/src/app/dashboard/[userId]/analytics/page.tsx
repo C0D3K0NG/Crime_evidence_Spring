@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { BarChart2, FileText, Layers } from "lucide-react";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
@@ -51,7 +51,7 @@ export default function AnalyticsPage() {
         setStats(statsRes.data);
         setTotalCases(casesRes.data.length);
       })
-      .catch(console.error)
+      .catch(e => logApiError("Failed to load analytics", e))
       .finally(() => setLoading(false));
   }, []);
 

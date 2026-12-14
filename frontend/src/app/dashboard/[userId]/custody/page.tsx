@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import Link from "next/link";
 import {
     ArrowRightLeft,
@@ -48,7 +48,7 @@ export default function CustodyDashboardPage() {
             const response = await api.get("/api/transfers/pending");
             setIncoming(response.data);
         } catch (err) {
-            console.error("Failed to fetch transfers", err);
+            logApiError("Failed to fetch transfers", err);
         } finally {
             setLoading(false);
         }

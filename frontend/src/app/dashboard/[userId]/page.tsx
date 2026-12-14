@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 
@@ -43,7 +43,7 @@ export default function DashboardPage() {
                 setStats(statsRes.data);
                 setRecentActivity(activityRes.data.items || []);
             } catch (error) {
-                console.error("Failed to fetch dashboard data", error);
+                logApiError("Failed to fetch dashboard data", error);
             } finally {
                 setLoading(false);
             }

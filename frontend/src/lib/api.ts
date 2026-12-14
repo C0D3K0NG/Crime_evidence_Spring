@@ -14,3 +14,20 @@ const api = axios.create({
 });
 
 export default api;
+
+/**
+ * S-11 (docs/DEPLOYMENT_READINESS.md): the ONE way pages log a failed call. Logging the raw axios error object
+ * prints its `config`, and `config.headers.Authorization` is the user's bearer token - visible in the console,
+ * and so in screenshots and screen-shares during a demo. This logs only what helps debugging: method, path,
+ * HTTP status and the backend's error code (K1's ApiError.code, never a secret).
+ */
+export function logApiError(context: string, error: unknown): void {
+    if (axios.isAxiosError(error)) {
+        const status = error.response?.status ?? "no response";
+        const code = (error.response?.data as { code?: string } | undefined)?.code;
+        const method = error.config?.method?.toUpperCase() ?? "";
+        console.error(`${context}: ${method} ${error.config?.url ?? ""} -> ${status}${code ? ` ${code}` : ""}`);
+    } else {
+        console.error(`${context}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}

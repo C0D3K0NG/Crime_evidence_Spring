@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import Link from "next/link";
 import { Plus, Search, FileText, ArrowRight } from "lucide-react";
 import LottieLoader from "@/components/ui/LottieLoader";
@@ -47,7 +47,7 @@ export default function EvidenceListPage() {
                 setEvidence(response.data.items);
                 setPagination({ page: response.data.page, totalPages: response.data.totalPages || 1 });
             } catch (error) {
-                console.error("Failed to fetch evidence:", error);
+                logApiError("Failed to fetch evidence", error);
             } finally {
                 setLoading(false);
             }

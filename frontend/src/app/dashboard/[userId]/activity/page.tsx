@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Rss, RefreshCw } from "lucide-react";
@@ -59,7 +59,7 @@ export default function ActivityFeedPage() {
       setLogs(r.data.items || []);
       setTotalPages(r.data.totalPages || 1);
       setPage(p);
-    } catch (e) { console.error(e); }
+    } catch (e) { logApiError("Failed to load activity", e); }
     finally { setLoading(false); }
   }, []);
 

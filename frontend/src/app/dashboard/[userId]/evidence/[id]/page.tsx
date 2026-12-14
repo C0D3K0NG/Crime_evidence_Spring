@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -93,7 +93,7 @@ export default function EvidenceDetailPage() {
         try {
             const response = await api.get(`/api/evidence/${id}/history`);
             setHistory(response.data);
-        } catch (e) { console.error(e); }
+        } catch (e) { logApiError("Failed to load history", e); }
         finally { setHistoryLoading(false); }
     };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { FolderOpen, Plus, ChevronRight, Loader2 } from "lucide-react";
@@ -43,7 +43,7 @@ export default function CasesPage() {
   useEffect(() => {
     api.get("/api/cases")
       .then(r => setCases(r.data))
-      .catch(console.error)
+      .catch(e => logApiError("Failed to load cases", e))
       .finally(() => setLoading(false));
   }, []);
 

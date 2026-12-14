@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Pencil, Check, X, FileText, Users, UserPlus, UserMinus } from "lucide-react";
@@ -51,7 +51,7 @@ export default function CaseDetailPage() {
         setEditTitle(r.data.title);
         setEditDescription(r.data.description || "");
       })
-      .catch(console.error)
+      .catch(e => logApiError("Failed to load case", e))
       .finally(() => setLoading(false));
   }, [caseId]);
 

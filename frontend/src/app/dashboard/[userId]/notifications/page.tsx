@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import api from "@/lib/api";
+import api, { logApiError } from "@/lib/api";
 import { Bell, CheckCheck, Loader2, Info, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -41,7 +41,7 @@ export default function NotificationsPage() {
     try {
       const r = await api.get("/api/notifications", { params: { size: 50 } });
       setNotifications(r.data.items || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { logApiError("Failed to load notifications", e); }
     finally { setLoading(false); }
   }, []);
 
@@ -51,7 +51,7 @@ export default function NotificationsPage() {
     try {
       await api.post(`/api/notifications/${id}/read`);
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, readAt: new Date().toISOString() } : n));
-    } catch (e) { console.error(e); }
+    } catch (e) { logApiError("Failed to mark notification read", e); }
   };
 
   const markAllRead = async () => {
@@ -62,7 +62,7 @@ export default function NotificationsPage() {
     try {
       await Promise.all(unreadIds.map(id => api.post(`/api/notifications/${id}/read`)));
       setNotifications(prev => prev.map(n => unreadIds.includes(n.id) ? { ...n, readAt: new Date().toISOString() } : n));
-    } catch (e) { console.error(e); }
+    } catch (e) { logApiError("Failed to mark all notifications read", e); }
     finally { setMarking(false); }
   };
 
