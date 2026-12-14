@@ -1,5 +1,20 @@
 # Rollback
 
+## DuckDNS -> Cloudflare DNS for blockevidence.me, written 2026-12-14 BEFORE any change
+
+**Revert target:** local tag `pre-cloudflare-dns` (= the pushed `origin/main` before this change). The change renames
+`deploy/duckdns-update.sh` to `deploy/dns-update.sh` (Cloudflare API), edits `vm-setup.sh`, `boot.sh`, the unit file,
+comments in other deploy scripts, the Caddyfile comment, one error message in `docker-compose.prod.yml`, `.env.example`
+and the docs. To undo: `git revert` the change's commits (they are pushed only after review), or `git reset --hard
+pre-cloudflare-dns` before pushing.
+**On the VM (if it was already set up with the new script):** `cd ~/blockevidence && git checkout pre-cloudflare-dns`,
+then in `/opt/blockevidence/.env` add `DUCKDNS_TOKEN` and set `BLOCKEVIDENCE_PUBLIC_HOST=<name>.duckdns.org`
+(`CLOUDFLARE_*` lines can stay; nothing reads them), `sudo systemctl daemon-reload`, `sudo systemctl restart blockevidence`.
+A Caddy certificate already issued for blockevidence.me stays on `caddy-data` and is simply unused.
+**Not touched:** application code, `docker-compose.yml`, Fabric scripts, the frontend.
+**Re-check after a rollback:** shellcheck on deploy/*.sh, `systemd-analyze verify deploy/blockevidence.service`,
+`docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q` with a prod env file.
+
 ## EC2 deployment kit (deploy/), written 2026-12-14 BEFORE any change
 
 **Revert target:** local tag `pre-ec2-deploy` (`718e510`, not pushed). Everything for this task is additive except one
