@@ -12,7 +12,9 @@
 #   - joins the backend to Fabric's own Docker network so the peer is reachable by its real hostname;
 #   - trusts X-Forwarded-For only from the reverse proxy's fixed address on a private "edge" network;
 #   - restart policies, log rotation, a memory cap for the JVM, and a stop timeout longer than the app's
-#     graceful-shutdown window.
+#     graceful-shutdown window;
+#   - Caddy (deploy/Caddyfile): the ONLY service published on all interfaces (80/443), HTTPS via Let's Encrypt for
+#     BLOCKEVIDENCE_PUBLIC_HOST. On the EC2 VM this whole file is driven by deploy/*.sh (deploy/README.md).
 # Docker Compose merges this file key by key: environment entries override the base file's same-named ones,
 # everything not mentioned here (images, healthchecks, 127.0.0.1 port binds, volumes) is inherited as is.
 #
@@ -41,6 +43,28 @@ services:
   ipfs:
     restart: unless-stopped
     logging: *rotated-logs
+
+  # The public entry point. Fixed address 172.30.0.10 on the edge network: the ONE address the backend trusts for
+  # X-Forwarded-For (BLOCKEVIDENCE_TRUSTED_PROXIES). 80/443 are published with an explicit 0.0.0.0 because the VM's
+  # Docker daemon defaults every other published port to 127.0.0.1 (deploy/vm-setup.sh). No depends_on: Caddy answers
+  # 502 until the backend is up, and update.sh can recreate either one alone.
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    logging: *rotated-logs
+    mem_limit: 256m
+    environment:
+      BLOCKEVIDENCE_PUBLIC_HOST: ${BLOCKEVIDENCE_PUBLIC_HOST:?set BLOCKEVIDENCE_PUBLIC_HOST (e.g. blockevidence.duckdns.org) in .env}
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data        # certificates + ACME account; kept even by deploy/reset-all.sh (Let's Encrypt rate limits)
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.10
 
   backend:
     restart: unless-stopped
@@ -91,7 +115,7 @@ networks:
   fabric:
     external: true
     name: ${FABRIC_DOCKER_NETWORK:-fabric_test}
-  # S-06: the reverse proxy (Caddy, added in the VM task) joins this network with the FIXED address
+  # S-06: the reverse proxy (the caddy service above) joins this network with the FIXED address
   # 172.30.0.10 and proxies to http://backend:8080. That address, and only it, is BLOCKEVIDENCE_TRUSTED_PROXIES.
   # A proxy reaching the backend any other way (e.g. installed on the host, via 127.0.0.1:8080) arrives from a
   # Docker gateway address that is NOT trusted, so audit rows would show the gateway, never a forged IP.
@@ -99,3 +123,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

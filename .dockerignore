@@ -14,3 +14,4 @@ postman/
 # The frontend deploys to Vercel separately; its node_modules alone is hundreds of MB of useless context.
 frontend/
 *.md
+deploy/

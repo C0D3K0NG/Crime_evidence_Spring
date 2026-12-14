@@ -1,2 +1,5 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# deploy/ runs on Linux: never let a Windows checkout turn its scripts or the unit file into CRLF.
+*.sh text eol=lf
+deploy/** text eol=lf
