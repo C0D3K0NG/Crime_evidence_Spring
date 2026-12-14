@@ -1,5 +1,24 @@
 # Rollback
 
+## Backend on api.blockevidence.me, frontend on the apex (Vercel), written 2026-12-14 BEFORE the change
+
+**Revert target (code):** local tag `pre-api-subdomain` (= origin/main `df0241b`). Changes: `dns-update.sh` (refuses
+the apex and www, manages only the backend host's A record), `Caddyfile` + `docker-compose.prod.yml` (optional
+`BLOCKEVIDENCE_LEGACY_HOSTS`, served alongside during the switch), `vm-setup.sh` defaults (host
+`api.blockevidence.me`, CORS = apex + www), lib.sh host check, comments, runbook, `.env.example`. No application code.
+Undo: `git revert` the commit, then on the VM `git pull`.
+**The risky part is the switch-over on the VM and in Cloudflare.** Rollback by stage:
+- **After the .env edit / restart, before touching the apex record:** put the old values back in
+  `/opt/blockevidence/.env` (`BLOCKEVIDENCE_PUBLIC_HOST=blockevidence.me`, the previous CORS line, remove
+  `BLOCKEVIDENCE_LEGACY_HOSTS`), `git checkout pre-api-subdomain` in `~/blockevidence` (the new dns-update.sh refuses
+  the apex), `sudo systemctl restart blockevidence`. The `api` A record can stay; it is harmless.
+- **After the apex A record was changed to Vercel:** in Cloudflare, edit the apex A record back to the instance's
+  current IP (`curl -s https://checkip.amazonaws.com` on the VM), DNS only, TTL 60; then as above. Caddy still has the
+  apex certificate on the caddy-data volume, so HTTPS works again as soon as DNS points back.
+- **Never** delete the zone, change the nameservers, or turn the proxy (orange cloud) on for any record.
+**Re-check after a rollback:** `sudo deploy/health-check.sh --public` (certificate for the host in .env), the CORS
+preflight from runbook 5.2 with the old origin, `dig +short <host> @1.1.1.1`.
+
 ## Fabric ports on 127.0.0.1 only: daemon.json default-network-opts + deploy/fabric-rebind.sh, written 2026-12-14 BEFORE running it
 
 **Revert target (code):** local tag `pre-port-binding-fix` (= `60b6120`, origin/main once pushed). Changes: `lib.sh`
