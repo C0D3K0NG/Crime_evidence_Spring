@@ -979,3 +979,16 @@ Rejected Boot's default `internal-proxies` (every RFC 1918 range): on the VM tha
 Docker network. Both settings default to off/empty, so local dev records the socket address exactly as before.
 `X-Forwarded-Proto` from the same proxy also makes `request.getScheme()` https, fixing Swagger's server URL (N-08).
 Verified with real Tomcat on a random port (`ForwardedClientIpIntegrationTest`), not MockMvc, which bypasses valves.
+
+## D-088 — Production settings live in a separate `docker-compose.prod.yml` overlay (2026-12-14)
+
+Owner answer Q1. Chose an overlay (`-f docker-compose.yml -f docker-compose.prod.yml`) over one env-driven file:
+the base file stays byte-for-byte the local memory-ledger demo apart from its security fixes, and the deployment
+can never inherit `memory-ledger` by forgetting a variable (the overlay sets `SPRING_PROFILES_ACTIVE=dev` and the
+guard flag literally, not from `.env`). Restart policies, log rotation, the 1536m memory cap and the 40s stop grace
+period are prod-only so local `docker compose up` behaves exactly as before; the 127.0.0.1 port binds went into the
+BASE file instead, because Compose APPENDS `ports` lists across files (an overlay cannot replace a 0.0.0.0 bind).
+The Fabric material is one curated host directory (`FABRIC_HOST_DIR`, mounted `:ro` with `create_host_path: false`)
+rather than the test-network `organizations/` tree, which would also expose every org's admin keys. The backend
+joins Fabric's external `fabric_test` network and an `edge` network (172.30.0.0/24) where the proxy gets the fixed
+172.30.0.10 trusted by D-087.

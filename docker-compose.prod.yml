@@ -1,0 +1,101 @@
+# Public deployment overlay (docs/DEPLOYMENT_DESIGN.md, docs/DEPLOYMENT_READINESS.md, owner answer Q1).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Layered ON TOP of docker-compose.yml, which stays the local memory-ledger demo, unchanged. This file is
+# what makes the stack a real-Fabric deployment:
+#   - drops memory-ledger (SPRING_PROFILES_ACTIVE=dev only; dev = DevUserSeeder, the only source of users
+#     until A4) and turns on BLOCKEVIDENCE_REQUIRE_REAL_LEDGER, so the backend REFUSES TO START if
+#     memory-ledger sneaks back in, or any Fabric path, the CORS origin, the seed password or DB_PASSWORD
+#     is wrong (RealLedgerGuard - the failure names the exact variable/path);
+#   - mounts the Fabric identity material read-only from a host directory OUTSIDE the repo (C-07);
+#   - joins the backend to Fabric's own Docker network so the peer is reachable by its real hostname;
+#   - trusts X-Forwarded-For only from the reverse proxy's fixed address on a private "edge" network;
+#   - restart policies, log rotation, a memory cap for the JVM, and a stop timeout longer than the app's
+#     graceful-shutdown window.
+# Docker Compose merges this file key by key: environment entries override the base file's same-named ones,
+# everything not mentioned here (images, healthchecks, 127.0.0.1 port binds, volumes) is inherited as is.
+#
+# Host directory layout expected under FABRIC_HOST_DIR (e.g. /opt/blockevidence/fabric), readable by uid/gid
+# 10001 (the image's app user, Dockerfile D-04): `chgrp -R 10001 $FABRIC_HOST_DIR && chmod -R g+rX ...`,
+# private keys 0640. Copy in ONLY what the backend needs - never mount the whole test-network
+# organizations/ tree, which also holds every org's admin keys.
+#   tls/ca.crt                  peer0.org1's TLS CA cert (.../peers/peer0.org1.example.com/tls/ca.crt)
+#   service/signcerts/<one>.pem the service identity's certificate (reads, health probe, event sync)
+#   service/keystore/<one>_sk   the service identity's private key
+#   wallet/                     the A2 per-user wallet; run scripts/fabric/enroll_users.sh with
+#                               WALLET_DIR=$FABRIC_HOST_DIR/wallet and PG_CONTAINER=<project>-postgres-1
+
+x-logging: &rotated-logs
+  # N-02: Docker's default json-file driver never rotates; on a long-lived VM it fills the disk.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    restart: unless-stopped
+    logging: *rotated-logs
+
+  ipfs:
+    restart: unless-stopped
+    logging: *rotated-logs
+
+  backend:
+    restart: unless-stopped
+    logging: *rotated-logs
+    # N-01: the JVM sizes its heap at 75% of this (Dockerfile JDK_JAVA_OPTIONS) = ~1.1 GB, leaving the rest of
+    # an 8 GB VM to Fabric, Postgres and IPFS. Unmeasured guess: watch `docker stats` at the first rehearsal.
+    mem_limit: 1536m
+    # N-03: longer than the app's 30s graceful-shutdown phase (application.yml), so `docker compose down`
+    # lets in-flight uploads and ledger submits finish instead of SIGKILLing them at Docker's default 10s.
+    stop_grace_period: 40s
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      BLOCKEVIDENCE_REQUIRE_REAL_LEDGER: "true"
+      BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS: ${BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS:?set BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS (the https:// frontend origin) in .env}
+      # Inside a container "localhost" is the container itself (D-03): the peer is reached over Fabric's own
+      # Docker network by its real hostname, which is also the name its TLS certificate is issued for.
+      FABRIC_PEER_ENDPOINT: ${FABRIC_PEER_ENDPOINT:-peer0.org1.example.com:7051}
+      FABRIC_PEER_HOST_ALIAS: ${FABRIC_PEER_HOST_ALIAS:-peer0.org1.example.com}
+      FABRIC_CHANNEL: ${FABRIC_CHANNEL:-crimechannel}
+      FABRIC_CHAINCODE: ${FABRIC_CHAINCODE:-evidence}
+      FABRIC_MSP_ID: ${FABRIC_MSP_ID:-Org1MSP}
+      # Fixed container-side paths under the read-only mount below; the host side is FABRIC_HOST_DIR.
+      FABRIC_TLS_CERT_PATH: /fabric/tls/ca.crt
+      FABRIC_CERT_PATH: /fabric/service/signcerts
+      FABRIC_KEY_PATH: /fabric/service/keystore
+      FABRIC_WALLET_DIR: /fabric/wallet
+      FABRIC_WALLET_PASSPHRASE: ${FABRIC_WALLET_PASSPHRASE:-}
+      # S-06: believe X-Forwarded-For/-Proto ONLY from the reverse proxy's fixed address on the edge network.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      BLOCKEVIDENCE_TRUSTED_PROXIES: ${BLOCKEVIDENCE_TRUSTED_PROXIES:-172.30.0.10/32}
+    volumes:
+      # D-02: read-only - the app only ever reads identities; enroll_users.sh writes the wallet from the host.
+      # Long syntax with create_host_path: false - the short form silently CREATES a missing (empty, root-owned)
+      # host directory, so a typo in FABRIC_HOST_DIR would mount nothing instead of failing loudly.
+      - type: bind
+        source: ${FABRIC_HOST_DIR:?set FABRIC_HOST_DIR (host directory holding tls/, service/, wallet/) in .env}
+        target: /fabric
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - default
+      - fabric
+      - edge
+
+networks:
+  # D-03: created by fabric-samples/test-network (`network.sh up`), not by this file; must exist first.
+  fabric:
+    external: true
+    name: ${FABRIC_DOCKER_NETWORK:-fabric_test}
+  # S-06: the reverse proxy (Caddy, added in the VM task) joins this network with the FIXED address
+  # 172.30.0.10 and proxies to http://backend:8080. That address, and only it, is BLOCKEVIDENCE_TRUSTED_PROXIES.
+  # A proxy reaching the backend any other way (e.g. installed on the host, via 127.0.0.1:8080) arrives from a
+  # Docker gateway address that is NOT trusted, so audit rows would show the gateway, never a forged IP.
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
