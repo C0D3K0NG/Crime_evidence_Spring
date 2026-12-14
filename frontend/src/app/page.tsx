@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
 import { ArrowRight, Shield, Lock, Activity, FileText, Database, Server } from "lucide-react";
 import { motion, useScroll, useTransform, AnimatePresence } from "framer-motion";
 import gsap from "gsap";
@@ -11,7 +10,8 @@ import { cn } from "@/lib/utils";
 import ParticleBackground from "@/components/ui/ParticleBackground";
 import SpotlightEffect from "@/components/ui/SpotlightEffect";
 import GlitchText from "@/components/ui/GlitchText";
-import { FingerprintLogo } from "@/components/ui/FingerprintLogo";
+import SiteHeader from "@/components/site/SiteHeader";
+import SiteFooter from "@/components/site/SiteFooter";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -286,33 +286,10 @@ function FooterCTA() {
 // ── Main Layout ──────────────────────────────────────────────────────────────
 
 export default function LandingPage() {
-  const { user } = useAuth();
-
-  // If already logged in, show different dashboard link? 
-  // Maybe just keep standard landing experience.
-
   return (
     <div className="min-h-screen bg-background text-foreground selection:bg-primary/30">
-      {/* Navbar Overlay */}
-      <nav className="fixed top-0 left-0 right-0 z-50 px-6 py-4 flex items-center justify-between bg-background/0 backdrop-blur-sm">
-        <div className="text-xl font-black tracking-tighter text-foreground flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center text-primary">
-            <FingerprintLogo className="w-8 h-8" />
-          </div>
-          BlockEvidence
-        </div>
-        <div className="flex items-center gap-4">
-          {user ? (
-            <Link href={`/dashboard/${user.id}`} className="text-sm font-bold hover:text-primary transition-colors">
-              Dashboard
-            </Link>
-          ) : (
-            <Link href="/login" className="text-sm font-bold hover:text-primary transition-colors">
-              Login
-            </Link>
-          )}
-        </div>
-      </nav>
+      {/* Navbar Overlay: shared with /privacy */}
+      <SiteHeader />
 
       <SpotlightEffect />
 
@@ -323,9 +300,7 @@ export default function LandingPage() {
         <FooterCTA />
       </main>
 
-      <footer className="py-8 text-center text-xs text-muted-foreground border-t border-border/30">
-        © 2026 BlockEvidence Systems. All rights reserved.
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

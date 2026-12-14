@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FingerprintLogo } from "@/components/ui/FingerprintLogo";
+import SiteFooter from "@/components/site/SiteFooter";
 
 export default function DashboardLayout({
     children,
@@ -161,6 +162,8 @@ export default function DashboardLayout({
 
                 <main className="flex-1 overflow-y-auto bg-background p-4 lg:p-8">
                     {children}
+                    {/* Site footer (Privacy Policy link) at the end of every dashboard page's scroll area. */}
+                    <SiteFooter className="mt-12 -mx-4 -mb-4 lg:-mx-8 lg:-mb-8" />
                 </main>
             </div>
         </div>

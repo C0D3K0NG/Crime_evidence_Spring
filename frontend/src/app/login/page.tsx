@@ -8,6 +8,7 @@ import { Lock, AlertCircle, Loader2, ArrowRight, BadgeCheck } from "lucide-react
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import fingerprintAnimation from "../../components/Fingerprint Complete.json";
 import ParticleBackground from "@/components/ui/ParticleBackground";
 import SpotlightEffect from "@/components/ui/SpotlightEffect";
@@ -180,6 +181,15 @@ export default function LoginPage() {
                         frontend/README.md "Cut entirely") - removed rather than left as dead clicks. */}
                     <p className="text-center text-sm text-[#6b7280]">
                         Accounts are provisioned by an administrator.
+                    </p>
+                    {/* The login screen has no site footer (full-height split layout), so the policy link sits here. */}
+                    <p className="text-center text-xs">
+                        <Link
+                            href="/privacy"
+                            className="text-[#9ca3af] underline-offset-4 hover:text-primary hover:underline rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                            Privacy Policy
+                        </Link>
                     </p>
                 </div>
             </motion.div>
