@@ -41,3 +41,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Personal/college document, never part of the app (nothing imports it). Removed from tracking 2026-12-14
+# (DEPLOYMENT_READINESS N-06): this repo is public. The owner keeps the local copy.
+/src/components/BlockEvidence_Progress_Report.pdf
+# Lint run output, not source
+lint_log*.txt
