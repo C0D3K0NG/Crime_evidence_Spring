@@ -3,16 +3,41 @@
 How execution travels through the code. Update whenever a call path is added or changed; mark the part
 being modified with **[MODIFYING]**.
 
+**2026-12-14 (deployment readiness):** added section 0 (startup guard) and the RemoteIpValve step in section 1 /
+the A6 IP note in section 20. Frontend-side, `frontend/src/lib/api.ts` now retries a 401 once after a single shared
+`POST /api/auth/refresh` (section 3's rotation is why it must be shared). Nothing is marked [MODIFYING].
+
 **Status 2026-09-22:** Phase 1 paths (sections 1-5) and Phase 2 paths (sections 7-11) are implemented and verified live,
 the Phase 2 paths now against the **real Fabric ledger** (section 12) as well as the in-memory reference ledger. Nothing is
 marked [MODIFYING]. Phase 3 has not been started.
 
 Package prefix `com.blockevidence.backend` is omitted. Feature IDs refer to `docs/FEATURE_LIST.md`.
 
+## 0. Startup: the deployment guard (DEPLOYMENT_READINESS D-05, added 2026-12-14)
+
+```
+BlockEvidenceApplication.main -> SpringApplication.run
+ └─ ApplicationEnvironmentPreparedEvent (before ANY bean: no datasource, Flyway, Fabric gateway yet)
+     ├─ EnvironmentPostProcessorApplicationListener  (Boot: loads application*.yml, resolves active profiles)
+     └─ config/RealLedgerGuard  (META-INF/spring.factories, Ordered.LOWEST_PRECEDENCE = after the above)
+          ├─ blockevidence.require-real-ledger (BLOCKEVIDENCE_REQUIRE_REAL_LEDGER) false/unset → return, nothing checked
+          └─ true → problems(env): memory-ledger active? dev missing? FABRIC_TLS_CERT_PATH / FABRIC_CERT_PATH /
+                    FABRIC_KEY_PATH / FABRIC_WALLET_DIR unset, missing, unreadable or wrong shape? CORS origin not
+                    https? seed password <16 or unset? DB_PASSWORD unset?
+               ├─ none → startup continues exactly as without the guard
+               └─ any  → log.error(list) + IllegalStateException → run() fails, JVM exits 1 (container restarts,
+                         never serves); every problem names its variable or path, never a secret value
+```
+Only `docker-compose.prod.yml` sets the flag. Local dev, memory-ledger and every test leave it unset.
+
 ## 1. Every request: the filter chain (A1, A3, K1)
 
 ```
 HTTP request
+ └─ Tomcat RemoteIpValve (only when SERVER_FORWARD_HEADERS_STRATEGY=native, i.e. docker-compose.prod.yml):
+ │    TCP peer ∈ BLOCKEVIDENCE_TRUSTED_PROXIES (the Caddy container)?
+ │      yes → request.remoteAddr := right-most untrusted X-Forwarded-For entry; scheme := X-Forwarded-Proto
+ │      no  → headers ignored, remoteAddr = socket peer        (S-06; default config: valve absent, same result)
  └─ Spring Security filter chain                                        security/SecurityConfig
      ├─ JwtAuthenticationFilter.doFilterInternal
      │    ├─ header "Authorization: Bearer <jwt>" present?
@@ -279,6 +304,8 @@ A request refused before/inside MVC:
     ApiAccessDeniedHandler (403, pre-DispatcherServlet)      -> AuditService.recordDenied(ACCESS_DENIED, ...)
     GlobalExceptionHandler.handleAuthenticationFailed (401, bad login) -> AuditService.recordDenied(AUTH_FAILED, ...)
     GlobalExceptionHandler.handleAccessDenied (403, @PreAuthorize)     -> AuditService.recordDenied(ACCESS_DENIED, ...)
+Every audit row's ip_address = request.getRemoteAddr(), which behind the deployment proxy is already the real
+client IP rewritten by the RemoteIpValve in section 1 (S-06, 2026-12-14) - no header is parsed in AuditService.
 
 ## 21. Envelope encryption (F2/F3), built and verified live against real Fabric
 

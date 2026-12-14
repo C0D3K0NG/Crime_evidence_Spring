@@ -7,6 +7,31 @@
 
 ---
 
+# DEPLOYMENT READINESS (2026-12-14) - read this first if you are deploying
+
+Audit + fixes + verification for the public Azure VM (real Fabric) + Vercel target. Full detail:
+`docs/DEPLOYMENT_READINESS.md` (table, and section 5 ops notes), trace `docs/features/deployment-readiness.md`, evidence
+`docs/TEST_CHECKLIST.md` section DR. Rollback tag `pre-deploy-readiness` (local only).
+
+- **Fixed:** a `docker-compose.prod.yml` overlay (real Fabric, no memory-ledger, read-only Fabric mount, `fabric_test` +
+  `edge` networks, restart policies, log rotation, 1536m cap, 40 s stop grace). The `BLOCKEVIDENCE_REQUIRE_REAL_LEDGER` guard
+  refuses to boot a wrong deployment and names the variable or path. Real client IP in the A6 audit via Tomcat's RemoteIpValve,
+  trusting only the proxy at 172.30.0.10. All ports bound to 127.0.0.1. Seed password required (no demo default). Fixed
+  uid 10001 + HEALTHCHECK + container-aware heap. `.dockerignore` and a complete `.env.example`. `enroll_users.sh`
+  `PG_CONTAINER`. Frontend: build fails without an https API URL, no token in console logs, 401 -> one shared refresh,
+  generic login placeholder. Lint logs deleted, progress-report PDF untracked.
+- **Still open:** nothing has run on the VM yet: containerised backend -> real Fabric, real internet IPs in the audit log,
+  uploads over real TLS, memory headroom next to Fabric. Also the Caddyfile/VM scripts (separate task), the shared
+  demo password (A4) and login rate limiting (K4). The PDF stays in public git history (`2678896`).
+- **You must set on the server** (`.env`, chmod 600): `DB_PASSWORD`, `BLOCKEVIDENCE_JWT_SECRET`,
+  `BLOCKEVIDENCE_ENCRYPTION_MASTER_KEY` (back it up off the VM), `BLOCKEVIDENCE_DEV_SEED_PASSWORD` (>=16 chars),
+  `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` (the exact https Vercel origin), `FABRIC_HOST_DIR` (tls/, service/, wallet/,
+  readable by gid 10001), and `FABRIC_WALLET_PASSPHRASE` only if the wallet is encrypted. On Vercel:
+  `NEXT_PUBLIC_API_URL=https://<backend>`. Start with
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+
+---
+
 # END-OF-PROJECT SUMMARY (as of 2026-09-22, after K2)
 
 ## 1. What was built
@@ -164,6 +189,12 @@ compromise the tamper-evidence layer it sits on top of.
 # ORIGINAL SESSION LOG (most recent first)
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
+
+## 2026-12-14 — Deployment readiness: audit, 14 fix commits, verification
+- **Did:** audited for a public VM (DEPLOYMENT_READINESS.md), then fixed every approved item one commit at a time: prod overlay, real-ledger guard, RemoteIpValve, port binds, Dockerfile, frontend hardening + 401 refresh.
+- **Left:** the VM task itself (Caddyfile, provisioning, a Fabric rehearsal on Linux), then the open checks in the DEPLOYMENT READINESS section above.
+- **Broken:** nothing known. 296 tests 0 failures (1 POSIX-only skip, which passes in WSL). The Fabric network was down locally, so no real Fabric write was re-run this session.
+- **Watch out for:** base `docker compose up` now REQUIRES `BLOCKEVIDENCE_DEV_SEED_PASSWORD`; never put an empty `VAR=` for a deployment-only variable in a sourced `.env`; edge subnet 172.30.0.0/24 must be free on the VM.
 
 ## 2026-09-24 — Fabric env bugs: literal quotes in `.env` + ephemeral wallet dir; switched backend to WSL
 - **Did:** fixed two real bugs (D-082/D-083, `docs/bugs/fabric-env-wsl-paths.md`): `.env`'s Windows-UNC

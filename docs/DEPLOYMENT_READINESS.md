@@ -1,7 +1,9 @@
 # Deployment readiness audit (Step 1: audit only, nothing changed)
 
-> **Status: AUDIT, awaiting owner approval.** Nothing in the code, config or scripts has been changed by
-> this audit; this file is the only file written. Target: a public Azure VM running real Hyperledger Fabric
+> **Status (2026-12-14): Steps 1-3 DONE.** Audit approved in full by the owner (answers Q1-Q8 below), every
+> item fixed in its own commit (`d2b8486`..`c4408d8`), verified per `docs/TEST_CHECKLIST.md` section DR.
+> Trace: `docs/features/deployment-readiness.md`. Ops notes for the VM task: section 5 below.
+> (Original audit text kept unchanged below, except row N-03, corrected during Step 2.) Target: a public Azure VM running real Hyperledger Fabric
 > + backend + Postgres + IPFS (Docker Compose) behind Caddy, with the frontend on Vercel
 > (`docs/DEPLOYMENT_DESIGN.md`). The deployed app must run on real Fabric, never `memory-ledger`.
 > Audited 2026-12-14 at commit `0d2873e`.
@@ -108,3 +110,39 @@ No secret has a default in the application itself; the only secret default anywh
 | Q8 | Stray files (N-06): delete lint logs, move the progress-report PDF to `docs/`? | **Yes** |
 
 Out of scope for this task, carried to the VM task: Caddyfile, Azure NSG, `/opt/blockevidence` layout, `fabric_test` bring-up, the rehearsal (DEPLOY-Q1).
+
+## 5. Ops notes for the VM task (what the server needs; nothing here is automated yet)
+
+**Must be set on the server** (`.env`, root-owned, `chmod 600`, outside any web root; generate there, never copy local values):
+`DB_PASSWORD`, `BLOCKEVIDENCE_JWT_SECRET`, `BLOCKEVIDENCE_ENCRYPTION_MASTER_KEY` (back it up off the VM: losing it loses
+every encrypted file), `BLOCKEVIDENCE_DEV_SEED_PASSWORD` (>=16 chars), `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` (exact
+`https://<project>.vercel.app`), `FABRIC_HOST_DIR`, and `FABRIC_WALLET_PASSPHRASE` only if the wallet is encrypted.
+Vercel: `NEXT_PUBLIC_API_URL=https://<backend domain>`. Run with
+`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+
+- **Demo-only login model.** All six seeded roles, ADMIN and JUDGE included, share ONE password. Anyone who has it can sign in as
+  any role. This is acceptable for a viva demo only. Per-user passwords come with A4 (admin user management, not built). The
+  seeded login names are documented in TESTING_GUIDE.md, and login has no rate limiting (K4).
+- **Passwords apply only on first creation.** `POSTGRES_PASSWORD` takes effect when the postgres-data volume is created, and
+  the seed password when a user is first seeded. Changing either later needs an `ALTER USER` / password-hash update
+  (TESTING_GUIDE has the SQL).
+- **Fabric material**: copy only `tls/ca.crt`, `service/signcerts/`, `service/keystore/` and `wallet/` into `FABRIC_HOST_DIR`
+  (never the whole `organizations/` tree). Then `chgrp -R 10001` and `chmod -R g+rX`, with keys at 0640. Run
+  `enroll_users.sh` with `WALLET_DIR=$FABRIC_HOST_DIR/wallet PG_CONTAINER=<project>-postgres-1 FSAMPLES=<fabric-samples path>`
+  AFTER the first boot has seeded the users (wallet entries are keyed by user id).
+- **Order**: Fabric up (`fabric_test` network exists) -> stack up (guard fails until the Fabric material exists, by design) ->
+  users seeded -> `enroll_users.sh` -> writes work.
+- **If the Fabric network is ever recreated** while the Postgres volume is kept, the G3 checkpoint points at blocks that no
+  longer exist and the projections are stale. Recreate both together.
+- **Caddy** joins the `edge` network with the fixed address `172.30.0.10` and proxies to `http://backend:8080`. That address is
+  the only trusted `X-Forwarded-For` source (`BLOCKEVIDENCE_TRUSTED_PROXIES`). Never widen it. Over-limit uploads already
+  return 413 through Caddy (TEST_CHECKLIST DR.4). Re-check over TLS.
+- **Swagger UI** stays public (every API call still needs a token). To turn it off: `SPRINGDOC_SWAGGER_UI_ENABLED=false`,
+  `SPRINGDOC_API_DOCS_ENABLED=false`.
+- **Operator scripts** (`chaincode/scripts/*`, `scripts/fabric/*`) use `localhost:705x/7054/9051`, which is correct on the
+  Fabric host. Set `FSAMPLES=` to the VM's fabric-samples path.
+- **After first boot, check:** `docker stats` (backend capped at 1536m, ~1.1 GB heap), and that audit rows show real client
+  IPs, not a Docker gateway address.
+- **Public history**: `frontend/src/components/BlockEvidence_Progress_Report.pdf` was committed in `2678896` (2026-09-23),
+  which is on `origin/main`. It is untracked now but still in the public git history. It was not rewritten, per the owner.
+
