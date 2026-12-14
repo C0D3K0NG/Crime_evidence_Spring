@@ -15,6 +15,10 @@ FORCE=${FORCE:-0}
 # FABRIC_WALLET_PASSPHRASE (FileWalletIdentityStore decrypts it with BouncyCastle). Unset writes plain keys,
 # still fully supported by the Java side - encryption protects the wallet directory at rest, nothing else.
 FS=${FSAMPLES:-/home/debop/crime-evidence-mgmt/fabric-samples}
+# D-06 (docs/DEPLOYMENT_READINESS.md): the Postgres container to read users from. Locally that is the hand-run
+# `be-postgres`; under Docker Compose it is `<project>-postgres-1` (e.g. blockevidence-postgres-1 on the VM), so a
+# hardcoded name made A2 enrollment impossible there. Find it with `docker compose ps postgres`.
+PG_CONTAINER=${PG_CONTAINER:-be-postgres}
 export PATH=$FS/bin:$PATH
 CAD=$FS/test-network/organizations/fabric-ca/org1
 TLS=$CAD/ca-cert.pem
@@ -30,10 +34,10 @@ FABRIC_CA_CLIENT_HOME=$W/reg fabric-ca-client enroll -u "https://be-registrar:$B
 echo "ok"
 
 echo "### Reading enabled users from PostgreSQL"
-USERS=$(docker exec be-postgres psql -U blockevidence -d blockevidence -t -A -F',' \
+USERS=$(docker exec "$PG_CONTAINER" psql -U blockevidence -d blockevidence -t -A -F',' \
   -c "select id, role, email from users where enabled = true order by role")
 if [ -z "$USERS" ]; then
-  echo "No enabled users found; is be-postgres up and seeded?" >&2
+  echo "No enabled users found; is $PG_CONTAINER up and seeded?" >&2
   exit 1
 fi
 
