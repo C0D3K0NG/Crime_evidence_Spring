@@ -214,7 +214,7 @@ type); `BLOCKEVIDENCE_PUBLIC_HOST` is set to `blockevidence.me` without asking.
 
 ```bash
 $ sudo install -d -m 700 -o root -g root /opt/blockevidence
-$ sudo install -m 600 -o root -g root /dev/null /opt/blockevidence/.env
+$ sudo test -e /opt/blockevidence/.env || sudo install -m 600 -o root -g root /dev/null /opt/blockevidence/.env   # never overwrites an existing .env
 $ sudo nano /opt/blockevidence/.env
 ```
 
