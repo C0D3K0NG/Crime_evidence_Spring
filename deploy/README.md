@@ -291,7 +291,12 @@ PS> scp -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me:/home/ubun
 - [ ] `free -h` shows `Swap: 4.0Gi`
 
 If one fails, read section 7 first; don't re-run things at random. `fabric-up.sh` refuses to run twice by design.
-After a failed first run, `sudo deploy/reset-all.sh` cleans up and starts over.
+- **It failed at stage 6, 7 or 8** (the application side: image build, backend start, enrollment, health): fix the
+  cause, then `sudo deploy/fabric-up.sh --resume-from <that stage>`. It first proves, read-only, that stages 1..N-1
+  completed (an earlier log reached stage N, plus the live state each stage leaves). Then it runs N..8 exactly as a
+  normal run would, never touching the network, channel, chaincode or crypto. `sudo deploy/fabric-up.sh --check 5`
+  runs only that proof (no log, no change).
+- **It failed at stage 1-5:** `sudo deploy/reset-all.sh` cleans up and starts over.
 
 ---
 
@@ -673,8 +678,17 @@ $ sudo docker inspect -f '{{.Name}} OOMKilled={{.State.OOMKilled}} exit={{.State
 
 ### `fabric-up.sh` refuses: "a network (or part of one) already exists"
 
-That is deliberate: `fabric-up.sh` only creates. After a start or reboot, use `sudo deploy/fabric-restart.sh`. After a
-failed first run, use `sudo deploy/reset-all.sh`.
+That is deliberate: `fabric-up.sh` only creates. After a start or reboot, use `sudo deploy/fabric-restart.sh`. If
+the first run failed at stage 6, 7 or 8, use `sudo deploy/fabric-up.sh --resume-from <stage>` (step 3). If it failed
+at stage 1-5, use `sudo deploy/reset-all.sh`.
+
+To see how far a run got, read-only:
+
+```bash
+$ sudo grep -hE '^=== |^FAILED' /opt/blockevidence/logs/fabric-up-*.log
+$ sudo docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+$ sudo deploy/fabric-up.sh --check 5
+```
 
 ---
 
@@ -763,7 +777,7 @@ Rough budget:
 |---|---|---|---|
 | `vm-setup.sh` | once (safe to repeat) | packages, Docker, Go, Fabric binaries/images, swap, `/opt/blockevidence`, `.env` | no |
 | `dns-update.sh [--wait-dns]` | every boot (automatic) | Cloudflare A record `blockevidence.me` → current public IP (DNS only, TTL 60) | no |
-| `fabric-up.sh` | once | new network, channel, chaincode, registrar, users enrolled, backend up | no (refuses if anything exists) |
+| `fabric-up.sh [--resume-from 6\|7\|8 \| --check N]` | once (resume after a stage 6-8 failure) | new network, channel, chaincode, registrar, users enrolled, backend up | no (refuses if anything exists; resume never repeats stages 1-5) |
 | `smoke-ledger-write.sh` | checkpoint, after upgrades | one real write, verified, signer checked | no (adds one permanent test record) |
 | `fabric-restart.sh` | every boot (automatic) | `docker start` of the existing network, then checks it | no |
 | `boot.sh` / `stop-all.sh` | via `blockevidence.service` | boot sequence / ordered shutdown | no |

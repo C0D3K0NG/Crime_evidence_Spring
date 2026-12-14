@@ -6,6 +6,10 @@ FROM eclipse-temurin:21-jdk AS build
 WORKDIR /build
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
+# The build must not depend on mvnw's file mode in the checkout: from a Windows commit it can be 100644, and a Linux
+# clone then has a non-executable mvnw ("./mvnw: Permission denied", exit 126 - docs/bugs/mvnw-not-executable.md).
+# git also records it as 100755 now; this line keeps the image build correct even if that mode regresses.
+RUN chmod +x mvnw
 # Dependencies first, cached separately from source changes - the common Docker-layer-caching trick, so an
 # edit to a .java file does not re-download the whole dependency tree on every image rebuild.
 RUN ./mvnw -q -B dependency:go-offline
