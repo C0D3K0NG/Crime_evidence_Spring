@@ -130,6 +130,65 @@ network_exists() {
   grep -Fxq -- "$1" <<<"$list"
 }
 
+# --- Port exposure (docs/bugs/fabric-ports-on-all-interfaces.md) ---
+# /etc/docker/daemon.json for the VM, written by vm-setup.sh and fabric-rebind.sh. Measured on Docker 29.10.2:
+#   "ip" only sets the default bind address for Docker's built-in `bridge` network. A port published WITHOUT a host IP
+#   by a container on a user-defined network (fabric_test, every Compose network) still binds 0.0.0.0 AND [::].
+#   "default-network-opts" gives every network created AFTER the daemon (re)starts host_binding_ipv4=127.0.0.1, so
+#   those ports bind 127.0.0.1 only, with no IPv6 listener. Existing networks keep the options they were created with.
+# An explicit host IP in a port mapping still wins: Caddy's "0.0.0.0:80:80" / "0.0.0.0:443:443" stay public.
+DOCKER_DAEMON_JSON='{
+  "ip": "127.0.0.1",
+  "default-network-opts": { "bridge": { "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1" } },
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}'
+daemon_json_current() { [ "$(cat /etc/docker/daemon.json 2>/dev/null)" = "$DOCKER_DAEMON_JSON" ]; }
+# Writes daemon.json (keeping a dated copy of any previous one). Does NOT restart Docker: callers decide when.
+write_daemon_json() {
+  if [ -f /etc/docker/daemon.json ]; then cp /etc/docker/daemon.json "/etc/docker/daemon.json.bak.$(date +%s)"; fi
+  mkdir -p /etc/docker
+  printf '%s\n' "$DOCKER_DAEMON_JSON" > /etc/docker/daemon.json
+}
+# True if the RUNNING daemon gives new networks the loopback default (proves daemon.json was loaded, not only written).
+daemon_binds_loopback() {
+  local probe=be-bind-probe-$$ opt
+  docker network create "$probe" >/dev/null 2>&1 || return 1
+  opt=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$probe" 2>/dev/null || true)
+  docker network rm "$probe" >/dev/null 2>&1 || true
+  [ "$opt" = 127.0.0.1 ]
+}
+network_binds_loopback() {   # NAME: was this existing network created with the loopback default?
+  [ "$(docker network inspect -f '{{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$1" 2>/dev/null)" = 127.0.0.1 ]
+}
+# Allowed to face the internet: SSH (22) and Caddy (80, 443). Everything else must be on loopback.
+PUBLIC_PORTS_ALLOWED="22 80 443"
+# exposed_listeners: listening TCP sockets on a non-loopback address (0.0.0.0, [::], *, or a specific interface address)
+# whose port is not in PUBLIC_PORTS_ALLOWED. One line each: "<address:port> <process>".
+exposed_listeners() {
+  local _s _r _q addr_port _peer proc addr port
+  ss -Htlnp | while read -r _s _r _q addr_port _peer proc; do
+    port=${addr_port##*:}; addr=${addr_port%:*}; addr=${addr#[}; addr=${addr%]}; addr=${addr%%%*}
+    case "$addr" in 127.*|::1|::ffff:127.*) continue ;; esac
+    case " $PUBLIC_PORTS_ALLOWED " in *" $port "*) continue ;; esac
+    echo "$addr_port ${proc:-}"
+  done
+}
+# exposed_container_ports: published container ports on a non-loopback host address, except Caddy's 80/443. Catches
+# exposure even if Docker's userland proxy is off (then nothing listens, but iptables still forwards the port).
+exposed_container_ports() {
+  local name line host port
+  for name in $(docker ps --format '{{.Names}}'); do
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      host=${line##* -> }; port=${host##*:}; host=${host%:*}; host=${host#[}; host=${host%]}
+      case "$host" in 127.*|::1) continue ;; esac
+      if [ "$name" = "${COMPOSE_PROJECT}-caddy-1" ] && { [ "$port" = 80 ] || [ "$port" = 443 ]; }; then continue; fi
+      echo "$name ${line}"
+    done <<<"$(docker port "$name" 2>/dev/null || true)"
+  done
+}
+
 # Prints one line per piece of an existing Fabric network or application database; prints NOTHING on a clean host.
 # fabric-up.sh refuses to run unless it is empty; deploy/tests/container-detection-test.sh exercises it.
 fabric_leftovers() {

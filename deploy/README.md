@@ -55,8 +55,10 @@ Before every action in the console, check that the selected row says `blockevide
 | Docker volumes | `compose_orderer.example.com`, `compose_peer0.org{1,2}.example.com` (the ledger), `blockevidence_postgres-data`, `blockevidence_ipfs-data` (evidence files), `blockevidence_caddy-data` (certificates) | Docker |
 
 What is reachable from the internet: **only 80 and 443 (Caddy)**, and SSH from your IP. Everything else is
-published on 127.0.0.1 only. The Docker daemon's default bind address is set to 127.0.0.1 by `vm-setup.sh`, and the
-security group blocks the other ports a second time.
+published on 127.0.0.1 only: `vm-setup.sh` sets Docker's defaults so that every port published without an address
+binds to 127.0.0.1, also on Fabric's own network `fabric_test` (`default-network-opts`; `"ip"` alone does not cover it,
+docs/bugs/fabric-ports-on-all-interfaces.md). The security group blocks the other ports a second time, and
+`health-check.sh` fails if anything but 22/80/443 faces the network.
 
 ---
 
@@ -68,20 +70,20 @@ Sign in to the AWS console. **Top right, set the region to Asia Pacific (Mumbai)
 
 EC2 → Network & Security → **Key Pairs** → **Create key pair**:
 
-- Name: `blockevidence-ec2`
+- Name: `blockevidence-key`
 - Key pair type: `ED25519`
 - Private key file format: `.pem`
 - Tags → Add new tag: Key `Project`, Value `BlockEvidence`
 
-The browser downloads `blockevidence-ec2.pem`, once only. Move it into your `.ssh` folder and make it readable by
+The browser downloads `blockevidence-key.pem`, once only. Move it into your `.ssh` folder and make it readable by
 you alone; Windows OpenSSH refuses a key that other accounts can read:
 
 ```powershell
 PS> New-Item -ItemType Directory -Force "$HOME\.ssh" | Out-Null
-PS> Move-Item "$HOME\Downloads\blockevidence-ec2.pem" "$HOME\.ssh\blockevidence-ec2.pem"
-PS> icacls "$HOME\.ssh\blockevidence-ec2.pem" /inheritance:r
-PS> icacls "$HOME\.ssh\blockevidence-ec2.pem" /grant:r "$($env:USERNAME):(R)"
-PS> icacls "$HOME\.ssh\blockevidence-ec2.pem"
+PS> Move-Item "$HOME\Downloads\blockevidence-key.pem" "$HOME\.ssh\blockevidence-key.pem"
+PS> icacls "$HOME\.ssh\blockevidence-key.pem" /inheritance:r
+PS> icacls "$HOME\.ssh\blockevidence-key.pem" /grant:r "$($env:USERNAME):(R)"
+PS> icacls "$HOME\.ssh\blockevidence-key.pem"
 ```
 
 The last command must list exactly one entry: your own user with `(R)`. Back the key up somewhere private, such as a
@@ -116,7 +118,7 @@ EC2 → Instances → **Launch instances**:
 | Name and tags | Name `blockevidence`. Then **Add additional tags**: `Project` = `BlockEvidence`, resource types **Instances, Volumes, Network interfaces** |
 | Application and OS image | Quick Start → **Ubuntu** → **Ubuntu Server 22.04 LTS (HVM), SSD Volume Type**, architecture **64-bit (x86)**. Make sure it says 22.04, not 24.04 |
 | Instance type | **m7i-flex.large** (search "m7i-flex" in the type list). t3.large only as the fallback in step 0 |
-| Key pair | **blockevidence-ec2**, not the whymatch one |
+| Key pair | **blockevidence-key**, not the whymatch one |
 | Network settings → Edit | VPC: default. Subnet: No preference. **Auto-assign public IP: Enable**. Firewall: **Select existing security group** → **blockevidence-sg only** (remove any other group that is pre-selected) |
 | Configure storage | **30 GiB, gp3** (3000 IOPS / 125 MB/s are included in gp3's price), Delete on termination: Yes, Encrypted: Yes (default AWS key) |
 | Advanced details → Credit specification | Not shown for m7i-flex (only T-family types have it). On the t3.large fallback: **Standard**, because "Unlimited" bills extra when the CPU stays busy, which Maven and chaincode builds can cause |
@@ -145,11 +147,11 @@ EC2 → Instances → select **blockevidence** → copy **Public IPv4 DNS** (for
 `ec2-13-xx-xx-xx.ap-south-1.compute.amazonaws.com`).
 
 ```powershell
-PS> ssh -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@<Public IPv4 DNS>
+PS> ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@<Public IPv4 DNS>
 ```
 
 Answer `yes` to the host-key question. From step 2 on, use the stable name instead:
-`ssh -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me`.
+`ssh -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@blockevidence.me`.
 
 Optional, so you can type `ssh blockevidence`: add this to `$HOME\.ssh\config`:
 
@@ -157,7 +159,7 @@ Optional, so you can type `ssh blockevidence`: add this to `$HOME\.ssh\config`:
 Host blockevidence
     HostName blockevidence.me
     User ubuntu
-    IdentityFile ~/.ssh/blockevidence-ec2.pem
+    IdentityFile ~/.ssh/blockevidence-key.pem
 ```
 
 **If SSH stops connecting later,** your home IP has probably changed. Fix it in EC2 → Security Groups →
@@ -280,8 +282,29 @@ It prints the exact `scp` line. Run it **on your laptop**, from the folder you w
 
 ```powershell
 PS> cd "$HOME\Documents"
-PS> scp -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
+PS> scp -i "$HOME\.ssh\blockevidence-key.pem" ubuntu@blockevidence.me:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
 ```
+
+Then the exposure check. Nothing but SSH may listen on a public address yet (Caddy's 80/443 come in step 4):
+
+```bash
+$ sudo deploy/health-check.sh
+$ sudo ss -tlnp | awk 'NR==1 || $4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/'
+```
+
+`health-check.sh` must end with `=== [..] healthy`; its exposure stage lists any listener off loopback as `EXPOSED:`.
+In the `ss` output, the only lines left are the header and `0.0.0.0:22` / `[::]:22` (sshd). **If Fabric's ports
+(7050, 7051, 7053, 7054, 8054, 9051, 9054, 9443-9445, 17054, 18054, 19054) are listed:** the network was created before
+the Docker defaults covered it. Fix it in place, keeping the ledger, channel, CA databases and wallet:
+
+```bash
+$ sudo deploy/fabric-rebind.sh
+```
+
+It takes a backup first (copy it with the `scp` line it prints), stops everything cleanly, updates the Docker defaults,
+recreates only the Fabric containers and `fabric_test` on the same volumes, and ends with `same` for the ledger
+(height and block hash), chaincode, crypto, CA databases and wallet, then
+`=== [..] done: Fabric publishes on 127.0.0.1 only; ...`. Run the two checks above again afterwards.
 
 ### FABRIC CHECKPOINT: do not continue until all of these are true
 
@@ -289,6 +312,7 @@ PS> scp -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me:/home/ubun
 - [ ] `smoke-ledger-write.sh` ended with `CHECKPOINT WRITE PASSED`
 - [ ] the backup `.tar` is on your laptop, and its size matches the one `backup-identities.sh` printed
 - [ ] `free -h` shows `Swap: 4.0Gi`
+- [ ] `sudo deploy/health-check.sh` ends `healthy`, and `sudo ss -tlnp` shows nothing but 22 on `0.0.0.0` / `[::]`
 
 If one fails, read section 7 first; don't re-run things at random. `fabric-up.sh` refuses to run twice by design.
 - **It failed at stage 6, 7 or 8** (the application side: image build, backend start, enrollment, health): fix the
@@ -676,6 +700,15 @@ $ sudo docker inspect -f '{{.Name}} OOMKilled={{.State.OOMKilled}} exit={{.State
   instance and change its type to 16 GiB (Actions → Instance settings → Change instance type → `m7i-flex.xlarge`). That
   uses credits about twice as fast.
 
+### `health-check.sh` fails at "exposure": `EXPOSED: 0.0.0.0:7051 ...`
+
+A port other than 22, 80 or 443 is reachable on a public address (the security group is then the only barrier).
+- **Fabric's ports** (orderer 7050/7053/9443, peers 7051/9051/9444/9445, CAs 7054/8054/9054/17054/18054/19054): run
+  `sudo deploy/fabric-rebind.sh` (step 3). Fabric is down for about 2 minutes and the backend restarts. It never
+  touches the volumes, `organizations/` or the wallet, and it proves that with a before/after comparison.
+- **Anything else:** find the owner in the `users:(("<process>"...` column of `sudo ss -tlnp`, or with `sudo docker
+  ps --format '{{.Names}} {{.Ports}}'`, and bind it to 127.0.0.1. Don't open or close security-group rules for it.
+
 ### `fabric-up.sh` refuses: "a network (or part of one) already exists"
 
 That is deliberate: `fabric-up.sh` only creates. After a start or reboot, use `sudo deploy/fabric-restart.sh`. If
@@ -758,7 +791,7 @@ Rough budget:
 1. Start the instance and run `sudo deploy/backup-identities.sh --full`.
 2. Download the backup with the `scp` line it prints, and check that the size on your laptop matches.
 3. Also keep:
-   - `blockevidence-ec2.pem`
+   - `blockevidence-key.pem`
    - the Cloudflare Zone ID (and know where to create a new API token)
    - the final `docs/TEST_CHECKLIST.md` with the EC2 results
    - screenshots or a recording of the demo, if the report needs them
@@ -766,7 +799,7 @@ Rough budget:
    on it are deleted for good; the `--full` backup is then the only copy (section 8 describes the restore, which has
    never been rehearsed).
 5. If you won't need it any more, **Terminate** the instance yourself (turn off Termination protection first) and
-   delete `blockevidence-sg` and the `blockevidence-ec2` key pair. Check for the `Project=BlockEvidence` tag before
+   delete `blockevidence-sg` and the `blockevidence-key` key pair. Check for the `Project=BlockEvidence` tag before
    every delete, and **leave everything belonging to `whymatch` alone**.
 
 ---
@@ -781,7 +814,8 @@ Rough budget:
 | `smoke-ledger-write.sh` | checkpoint, after upgrades | one real write, verified, signer checked | no (adds one permanent test record) |
 | `fabric-restart.sh` | every boot (automatic) | `docker start` of the existing network, then checks it | no |
 | `boot.sh` / `stop-all.sh` | via `blockevidence.service` | boot sequence / ordered shutdown | no |
-| `health-check.sh [--wait N] [--public]` | any time | ADMIN health, optionally the public URL and certificate | no |
+| `health-check.sh [--wait N] [--public]` | any time | ADMIN health, optionally the public URL and certificate; nothing but 22/80/443 exposed | no |
+| `fabric-rebind.sh` | once, if Fabric's ports are exposed | backup, then recreates the Fabric containers and `fabric_test` on the same volumes, ports on 127.0.0.1 | no (containers only; volumes, crypto, CA DBs, wallet kept and compared) |
 | `backup-identities.sh [--full]` | weekly / before risk | identities + `.env` + DB dump (+ ledger, files, certs) | no |
 | `update.sh [--no-pull]` | after a push / `.env` edit | pull, rebuild, recreate backend + Caddy | no |
 | `chaincode-upgrade.sh --version X` | after chaincode changes | tests, backup, lifecycle upgrade to the next sequence | no (irreversible upgrade) |

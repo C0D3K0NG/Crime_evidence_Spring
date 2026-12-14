@@ -149,6 +149,11 @@ if [ -n "$leftovers" ]; then
   die "a network (or part of one) already exists, and this script only creates a new one. After an instance stop/start or a reboot: sudo deploy/fabric-restart.sh. If an earlier run failed at stage 6, 7 or 8: sudo deploy/fabric-up.sh --resume-from <that stage>. To throw everything away and start over: sudo deploy/reset-all.sh"
 fi
 info "clean: no Fabric containers, network, volumes, crypto or wallet; no application database"
+# fabric_test is created by network.sh below; it binds Fabric's ports to 127.0.0.1 only if the daemon gives new
+# networks that default (docs/bugs/fabric-ports-on-all-interfaces.md). Checked now, before anything is created.
+daemon_binds_loopback ||
+  die "Docker would publish Fabric's ports on all interfaces: /etc/docker/daemon.json lacks default-network-opts or Docker was not restarted. Run sudo deploy/vm-setup.sh (no containers running), then retry"
+info "Docker binds new networks' published ports to 127.0.0.1"
 else
 verify_through $((start - 1))
 fi
@@ -164,6 +169,7 @@ joined=$(peer channel list 2>/dev/null || true); grep -qx "$CHANNEL" <<<"$joined
 org2; joined=$(peer channel list 2>/dev/null || true); grep -qx "$CHANNEL" <<<"$joined" || die "peer0.org2 did not join $CHANNEL"
 org1
 info "orderer and both peers up; both peers joined $CHANNEL"
+network_binds_loopback "$FABRIC_NETWORK" || die "$FABRIC_NETWORK was created without host_binding_ipv4=127.0.0.1"
 
 stage "2/8 certificate authorities"
 if container_running ca_org1 && container_running ca_org2 && container_running ca_orderer; then

@@ -2936,6 +2936,9 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.4 (re-run) | the real fabric-up.sh preflight after the fix, on a host WITH a network | PASS: still refuses, lists all 12 items with states, nothing changed |
 | EC2-L.22 | backend image builds from a LINUX clone (ext4, git modes honoured), as on the VM, with mvnw 100755 and with mvnw forced to 644 (docs/bugs/mvnw-not-executable.md); no tracked script or shebang file is 100644 (`git ls-files -s`) | PASS: both builds exit 0 and produce the jar; before the fix: "./mvnw: Permission denied", exit 126 |
 | EC2-L.23 | `fabric-up.sh --resume-from` / `--check` on the local network: 5 refusals (N1-N5) and 3 passes (P1 check 5 read-only, P2 resume 6->8, P3 check 7); network/ledger/wallet fingerprints unchanged | PASS (only the org1 CA DB changes, by stage 7, as in a normal run) |
+| EC2-L.24 | Port binding on the VM's versions (docker:29-dind = Docker 29.10.2, Compose v5.8.1): with vm-setup's old daemon.json, Fabric-style ports on a user network bind 0.0.0.0 + [::] (bug reproduced); with `default-network-opts` they bind 127.0.0.1 only, merged with compose driver_opts, accepted by Compose in fabric-up's order and on a second `up`; backend path by container name works, outside refused | PASS (docs/bugs/fabric-ports-on-all-interfaces.md) |
+| EC2-L.25 | `deploy/tests/exposure-test.sh --fake` (VM's reported bindings + edge cases); real `health-check.sh` on the local network: health printed first, then the exposure stage fails listing 40 `EXPOSED:` lines (Docker Desktop binds everywhere), exit 1 | PASS: 6 passed, 0 failed; real run as expected |
+| EC2-L.26 | `fabric-rebind.sh` on the local network (BE_REBIND_SKIP_DAEMON=1): N1 foreign container -> refused, nothing changed; P1 recreate -> ledger height+hashes, chaincode, crypto, CA DBs, wallet, volumes `same`; backend healthy; smoke write passes afterwards | PASS (first attempt failed at step 7 with a wrong test hook, recovered with the ROLLBACK path, ledger identical; see bug doc) |
 | EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
@@ -3070,9 +3073,17 @@ resolved with the date.
       Pass when: `PS> (Get-Item .\blockevidence-*.tar).Length` matches the size the script printed; `tar -tf` on the laptop
       lists `MANIFEST.txt identities.tar.gz fabric-crypto.tar.gz postgres.dump`.
 
+- [ ] **R6b exposure before Caddy (runbook step 3):** `$ sudo deploy/health-check.sh` ends `healthy` (its last stage,
+      "exposure", lists nothing as `EXPOSED:`), and `$ sudo ss -tlnp` shows only `0.0.0.0:22` / `[::]:22` off loopback.
+      On a VM whose network predates the fix: `$ sudo deploy/fabric-rebind.sh` first; pass when it prints `same` for
+      ledger, chaincode, crypto, CA dbs, wallet and the three volumes, and ends `done: Fabric publishes on 127.0.0.1
+      only`. Paste the `same` lines and the `ss` output.
+
 ### Public HTTPS and the boot service (runbook step 4)
 
-- [ ] **R7 exposure:** only 22/80/443 are reachable from outside.
+- [ ] **R7 exposure:** only 22/80/443 are reachable from outside. `$ sudo deploy/health-check.sh --public` passes its
+      "exposure" stage (nothing `EXPOSED:`), and `$ sudo ss -tlnp` shows nothing but 22 (sshd) and 80/443 (Caddy's
+      docker-proxy) on `0.0.0.0` or `[::]`.
       `$ sudo ss -ltnH | awk '{print $4}' | sort -u`: everything except `:22`, `:80`, `:443` is on `127.0.0.1` / `[::1]`
       / `127.0.0.53` / `127.0.0.54` (the system resolver).
       `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection blockevidence.me -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`

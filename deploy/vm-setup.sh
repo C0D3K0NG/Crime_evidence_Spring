@@ -50,28 +50,32 @@ if [ -d /run/systemd/system ]; then systemctl enable --now docker >/dev/null 2>&
 info "$(docker --version); $(docker compose version)"
 
 stage "Docker daemon defaults"
-# "ip": every published port WITHOUT an explicit address binds to 127.0.0.1 instead of 0.0.0.0. test-network's own
-# compose files publish 7050/7051/7054/9051/... on all interfaces, and Docker's iptables rules bypass any host
-# firewall, so without this the security group would be the ONLY thing keeping the orderer, peers and CAs (CA admin
-# password: adminpw) off the internet. Caddy publishes 80/443 with an explicit 0.0.0.0, so it is unaffected.
+# Every published port WITHOUT an explicit address must bind to 127.0.0.1. test-network's compose files publish
+# 7050/7051/7054/9051/... without one, and Docker's iptables rules bypass any host firewall, so otherwise the security
+# group is the ONLY thing keeping the orderer, peers and CAs (CA admin password: adminpw) off the internet. "ip" alone
+# does not do it for user-defined networks such as fabric_test; "default-network-opts" does
+# (lib.sh DOCKER_DAEMON_JSON, docs/bugs/fabric-ports-on-all-interfaces.md). Caddy's explicit 0.0.0.0:80/443 stay public.
 # log-opts: rotation for every container, including Fabric's, which the prod overlay's per-service setting can't reach.
-want='{
-  "ip": "127.0.0.1",
-  "log-driver": "json-file",
-  "log-opts": { "max-size": "10m", "max-file": "3" }
-}'
-if [ "$(cat /etc/docker/daemon.json 2>/dev/null)" = "$want" ]; then
+if daemon_json_current; then
   info "already set"
 else
-  if [ -f /etc/docker/daemon.json ]; then cp /etc/docker/daemon.json "/etc/docker/daemon.json.bak.$(date +%s)"; fi
-  printf '%s\n' "$want" > /etc/docker/daemon.json
-  if [ -d /run/systemd/system ]; then
-    running=$(docker ps -q | wc -l)
-    systemctl restart docker
-    info "written; Docker restarted"
-    if (( running > 0 )); then warn "$running container(s) were running and are now stopped: run sudo deploy/fabric-restart.sh, then sudo systemctl restart blockevidence (or sudo deploy/boot.sh)"; fi
+  running=$(docker ps -q | wc -l)
+  if (( running > 0 )); then
+    # Restarting Docker under a running network would stop Fabric (no restart policy) mid-whatever; and a network
+    # created before the change keeps its old binding anyway. fabric-rebind.sh does both safely, in order.
+    warn "/etc/docker/daemon.json is out of date, but $running container(s) are running: NOT changing it now. Run sudo deploy/fabric-rebind.sh, which stops everything cleanly, updates it, restarts Docker and recreates fabric_test with the same ledger"
   else
-    warn "written, but there is no systemd here: restart dockerd yourself for it to apply"
+    write_daemon_json
+    if [ -d /run/systemd/system ]; then
+      systemctl restart docker
+      info "written; Docker restarted"
+      if ! daemon_binds_loopback; then
+        die "daemon.json was written but the running daemon does not apply default-network-opts (docker version: $(docker version --format '{{.Server.Version}}'))"
+      fi
+      info "verified: new networks bind published ports to 127.0.0.1"
+    else
+      warn "written, but there is no systemd here: restart dockerd yourself for it to apply"
+    fi
   fi
 fi
 

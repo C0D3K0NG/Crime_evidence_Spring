@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (i) — BUG fixed: Fabric ports on 0.0.0.0/[::] on EC2 (+ exposure check, fabric-rebind.sh, key name)
+- **Did:** daemon.json `default-network-opts` (loopback for user networks), vm-setup/fabric-up checks, health-check "exposure" stage + exposure-test.sh, new fabric-rebind.sh (in-place, same volumes, before/after proof), runbook key file → blockevidence-key.pem; D-101, bug doc, EC2-L.24-26, R6b/R7.
+- **Left:** owner runs `fabric-rebind.sh` on the VM (R6b), then step 4 (boot service + Caddy), step 5 (Vercel + CORS), V1-V13.
+- **Broken:** nothing known; rebind on the VM itself unproven until R6b passes (locally proven on Docker Desktop, binding proven on Docker 29.10.2 dind).
+- **Watch out for:** Docker Desktop ignores host_binding_ipv4 (local exposure is expected); never pre-create fabric_test by hand (Compose rejects it); network.sh hides compose failures.
+
 ## 2026-12-14 (h) — BUG fixed: mvnw not executable (EC2 stage 6 build) + fabric-up --resume-from/--check
 - **Did:** mvnw + 12 helper scripts → 100755 (mode only), Dockerfile `RUN chmod +x mvnw`; fabric-up.sh `--resume-from 6|7|8` (read-only proof of 1..N-1, then N..8 unchanged) and `--check N`; D-100, bug doc, EC2-L.22/23.
 - **Left:** owner pulls on the VM, `--check 5`, then `--resume-from 6` in tmux "be"; then smoke write + backup (FABRIC CHECKPOINT).

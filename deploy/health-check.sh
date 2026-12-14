@@ -9,6 +9,9 @@
 # --restart-backend-once: if the components are still not UP when the wait runs out, restart the backend ONCE and
 # check again. The event listener reconnects to a restarted peer by itself (EventSyncListener backoff); this is the
 # fallback if it is still backing off long after Fabric came back. Never more than one restart, so it cannot loop.
+# Always also checks exposure, last (so the application's state is printed first even when exposure fails): nothing
+# but SSH (22) and Caddy (80/443) may listen on, or be published to, a non-loopback address (docs/bugs/fabric-ports-on-all-interfaces.md). The security group is the first barrier; this
+# checks the second.
 # Exit 0 = healthy, 1 = not.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -45,4 +48,12 @@ if (( public )); then
   cert=$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -issuer -enddate 2>/dev/null || true)
   info "certificate: $(tr '\n' ' ' <<<"$cert")"
 fi
+stage "exposure: only 22, 80 and 443 may face the network"
+exposed=$(exposed_listeners; exposed_container_ports)
+if [ -n "$exposed" ]; then
+  while IFS= read -r line; do info "EXPOSED: $line"; done <<<"$exposed"
+  die "ports other than 22/80/443 are reachable on a non-loopback address (if they are Fabric's: sudo deploy/fabric-rebind.sh)"
+fi
+info "listening on non-loopback addresses: $(ss -Htln | awk '{print $4}' | { grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' || true; } | sort -u | tr '\n' ' ')"
+
 stage "healthy"

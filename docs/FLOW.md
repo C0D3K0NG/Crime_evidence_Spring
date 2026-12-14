@@ -41,7 +41,10 @@ instance stop ─ systemd ─ ExecStop: deploy/stop-all.sh
 request ─ internet :443 ─ caddy (TLS, sets X-Forwarded-For) ─ edge ─ backend:8080 ─ RemoteIpValve trusts only
           172.30.0.10 (section 1) ─ ... ─ FabricLedgerService ─ fabric_test ─ peer0.org1.example.com:7051
 
-operator (sudo, over SSH): vm-setup.sh (once) -> fabric-up.sh [--resume-from 6|7|8: verify_through N-1 (log reached N +
+operator (sudo, over SSH): vm-setup.sh (once; daemon.json default-network-opts -> loopback bindings) ->
+  [fabric-rebind.sh, once, only for a network created before that: restart -> evidence -> backup -> stop -> daemon ->
+  rm containers + fabric_test -> network.sh up + CAs (same volumes) -> fabric-restart -> app -> compare] ->
+  fabric-up.sh [--resume-from 6|7|8: verify_through N-1 (log reached N +
   live state of stages 1..N-1, read-only) then stages N..8 only; --check N: verify_through N, exit] (once: network.sh up createChannel -ca -> CA override
   if needed -> deploy_cc.sh evidence 1.3 seq 1 -> bootstrap_registrar.sh -> copy tls/service into /opt/blockevidence/
   fabric -> compose up postgres ipfs backend -> users seeded -> enroll_users.sh -> ADMIN health) -> smoke-ledger-write.sh

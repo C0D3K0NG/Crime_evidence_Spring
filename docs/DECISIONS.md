@@ -1129,3 +1129,16 @@ now (containers, channel membership, committed definition, files byte-identical 
 `--check N` exposes the proof alone, read-only, for the operator. Stage bodies are unchanged; a run without
 arguments behaves exactly as before.
 
+## D-101 — Loopback-only Fabric ports via daemon `default-network-opts`, and an in-place rebind instead of a reset (2026-12-14)
+
+Fabric's test-network compose files publish ports without a host address, and daemon.json `"ip"` covers only the
+default bridge, so they bound 0.0.0.0/[::] on EC2 (docs/bugs/fabric-ports-on-all-interfaces.md). Rejected: editing
+fabric-samples' compose files to add `127.0.0.1:` (a pinned upstream checkout we would have to patch after every
+vm-setup and keep in sync with network.sh), or host iptables rules (Docker's own rules bypass INPUT, and DOCKER-USER
+rules are easy to get subtly wrong and invisible in `docker ps`). Chosen: `default-network-opts.bridge.
+com.docker.network.bridge.host_binding_ipv4=127.0.0.1` in daemon.json, which every new network inherits, verified on
+the VM's exact Docker/Compose versions, plus a health-check stage that fails on any exposure, so the protection is
+checked, not assumed. For the network already running on the VM, rejected `reset-all.sh` (loses the ledger, CA DBs and
+wallet for a binding problem). Chosen: `fabric-rebind.sh`, which recreates only containers and the network on the same
+volumes, after a mandatory backup, and proves it with a before/after diff of everything that must not change.
+
