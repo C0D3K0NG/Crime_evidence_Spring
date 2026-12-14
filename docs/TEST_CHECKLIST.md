@@ -3042,6 +3042,17 @@ Fixes made because of these runs:
 Local state afterwards: the Caddy container and volumes removed, test backups and copied secrets deleted, Fabric and
 the DR.8 stack running as before.
 
+## PP. Privacy Policy page and notice (D-103, `docs/features/privacy-policy.md`) - added and run 2026-12-14
+
+- [x] **PP.1** `cd frontend && npx tsc --noEmit` -> exit 0, no output.
+- [x] **PP.2** `npm run lint` -> `✖ 9 problems (0 errors, 9 warnings)`; same 9 warnings on the stashed baseline (none new).
+- [x] **PP.3** `npm run build` -> success, route list has `└ ○ /privacy` (static, no login).
+- [x] **PP.4** `/privacy` at desktop and 390 px: one h1, 13 h2, no horizontal overflow, notice not shown, `Last updated` shown.
+- [x] **PP.5** `/`, `/login`, dashboard (both widths): a link to `/privacy` (footer; under the form on login).
+- [x] **PP.6** first visit: notice shown on `/` and `/login`; OK sets `localStorage['be.privacyNoticeDismissed']="1"` and
+      hides it (also in other open frames); reload keeps it hidden; no hydration errors in the console.
+- [x] **PP.7** keyboard: notice link and OK reachable with Tab, visible focus outline.
+
 ## EC2 — run on the instance (owner, tickable; added 2026-12-14)
 
 Run on the real EC2 instance following `deploy/README.md`. **Tick only with the actual output pasted underneath**: the
@@ -3130,6 +3141,10 @@ resolved with the date.
 - [ ] **V11** audit log IP = your public IP (______), not `172.x`
 - [ ] **V12** 60 MB upload → `HTTP 413`
 - [ ] **V13** ADMIN health: status, ledger, wallet, eventSync all UP
+
+- [ ] **V14** live: `https://blockevidence.me/privacy` loads signed out; the notice shows on first visit to
+      `https://blockevidence.me`, OK hides it for good; footer link on the dashboard; DevTools -> Application ->
+      Cookies for blockevidence.me is empty.
 
 ### Before the demo and before 9 June 2027
 

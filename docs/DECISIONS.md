@@ -1155,3 +1155,17 @@ Spring binds the comma list, `setAllowedOrigins` matches exactly, so no code cha
 rejected a hard cut-over (the apex would stop answering the moment Caddy's host changed); chosen an optional
 `BLOCKEVIDENCE_LEGACY_HOSTS` that Caddy serves alongside until the apex record has moved to Vercel, then removed.
 
+## D-103 — Privacy Policy page + informational privacy notice, built with the existing Tailwind theme (2026-12-14)
+
+Owner request: a public `/privacy` page, a footer link on every page, a link on login, and a first-visit notice. The
+request said "MUI components", but the frontend has never used MUI: it is Tailwind 4 + theme CSS variables
+(`globals.css`), framer-motion and lucide, dark-only (`<html class="dark">`, no light theme exists). Chosen: build with
+those, no new dependency (C-04); adding MUI only for two pages would bring a second styling system. The notice is an
+informational notice, not a consent banner: the site sets no cookies and loads no analytics/third-party scripts (tokens
+live in sessionStorage, `AuthContext.tsx`/`api.ts`), so a consent choice would be fake. Its dismissal flag
+(`be.privacyNoticeDismissed`) is read via `useSyncExternalStore` with a server snapshot of "dismissed", rejected
+`useEffect`+`setState` (hydration flash for returning visitors and the repo's `react-hooks/set-state-in-effect` lint
+rule). The landing page's inline nav/footer were extracted into `components/site/SiteHeader`/`SiteFooter` so /privacy
+reuses them instead of copying. Policy text states only what the code does (mapping in
+`docs/features/privacy-policy.md`); the contact address is one constant, `frontend/src/lib/site.ts`
+`PRIVACY_CONTACT_EMAIL`.

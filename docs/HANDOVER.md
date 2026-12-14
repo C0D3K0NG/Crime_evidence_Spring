@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (k) — FEATURE: Privacy Policy page, footer links, privacy notice (frontend only), D-103
+- **Did:** public `/privacy` (claims sourced from code, `docs/features/privacy-policy.md`), shared SiteHeader/SiteFooter, link on login and dashboard, first-visit notice; tsc/lint/build pass, checked at 390 px and desktop (PP.1-7).
+- **Left:** push; Vercel redeploys; owner runs V14 on the live site.
+- **Broken:** nothing known.
+- **Watch out for:** contact email is `frontend/src/lib/site.ts` `PRIVACY_CONTACT_EMAIL`; if the backend starts collecting/deleting data differently, update the policy text and its date.
+
 ## 2026-12-14 (j) — FEATURE: backend on api.blockevidence.me, frontend on the apex (Vercel), D-102
 - **Did:** dns-update.sh manages only the backend host and refuses apex/www; Caddy `BLOCKEVIDENCE_LEGACY_HOSTS` for a gap-free switch; vm-setup defaults (api host, CORS apex+www); runbook 5.0-5.5; EC2-L.27-29, R10b/R11/R11b, KNOWN_GAPS F.
 - **Left:** owner runs runbook 5.0 (switch), 5.1-5.4 (Vercel, CORS, domains, remove legacy), then V1-V13.

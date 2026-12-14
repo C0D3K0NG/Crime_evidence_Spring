@@ -43,6 +43,8 @@ request ─ internet :443 ─ caddy (TLS, sets X-Forwarded-For) ─ edge ─ bac
 
 public names (D-102): browser -> https://blockevidence.me (Vercel, static Next.js) -> XHR https://api.blockevidence.me
   -> Caddy (172.30.0.10) -> backend:8080. dns-update.sh writes only api.'s A record; apex/www point at Vercel (by hand).
+public pages (D-103): / and /privacy share components/site/SiteHeader + SiteFooter; /privacy is static, makes no API
+  call. app/layout.tsx mounts PrivacyNotice (localStorage flag only, no network). [modified 2026-12-14]
 operator (sudo, over SSH to api.blockevidence.me): vm-setup.sh (once; daemon.json default-network-opts -> loopback bindings) ->
   [fabric-rebind.sh, once, only for a network created before that: restart -> evidence -> backup -> stop -> daemon ->
   rm containers + fabric_test -> network.sh up + CAs (same volumes) -> fabric-restart -> app -> compare] ->

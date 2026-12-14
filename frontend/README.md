@@ -136,6 +136,15 @@ are omitted - they have no endpoint to dead-click against. `D-0xx` references ar
 | Audit Log | (auto-loads), Refresh | `GET /api/audit` (ADMIN/AUDITOR only; real 403 otherwise) | D-079 |
 | Audit Log | Prev / Next | `GET /api/audit` (paged) | D-079 |
 
+## Privacy Policy and notice (D-103)
+
+- `/privacy` is a public, static page (`src/app/privacy/page.tsx`). Every statement is sourced from the code; the
+  mapping is in `docs/features/privacy-policy.md` - update both if data handling changes.
+- The contact/grievance address and the "Last updated" date are constants in `src/lib/site.ts`.
+- `src/components/site/`: `SiteHeader` (landing + /privacy), `SiteFooter` (landing, /privacy, every dashboard page),
+  `PrivacyNotice` (first-visit notice, mounted in `app/layout.tsx`, hidden on /privacy, dismissal in localStorage
+  key `be.privacyNoticeDismissed`). The login page links to /privacy under the form.
+
 ## Known, accepted limits (not gaps left by oversight)
 
 - **No user-lookup endpoint exists** (A4 was never built), so every "who" field in the UI - custody
