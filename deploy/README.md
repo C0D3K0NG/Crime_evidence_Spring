@@ -15,7 +15,7 @@ everywhere, for example `blockevidence`.
 | [2](#2-duckdns) | DuckDNS subdomain and token | 5 min |
 | [3](#3-vm-setup-and-the-fabric-checkpoint) | `vm-setup.sh`, then the **FABRIC CHECKPOINT** (Fabric, one real write, backup on your laptop) | 30-40 min |
 | [4](#4-backend-postgres-ipfs-and-caddy-public-https) | Public HTTPS (Caddy), the boot service, ADMIN health check | 10 min |
-| [5](#5-vercel-frontend-and-cors) | Vercel frontend and CORS | 15 min |
+| [5](#5-vercel-frontend-and-cors) | Vercel frontend, CORS, and the live smoke test (V1-V13) | 30 min |
 | [6](#6-daily-use-stop-start-redeploy-back-up) | Daily use: stop, start, redeploy, back up | - |
 | [7](#7-troubleshooting) | Troubleshooting | - |
 | [8](#8-restore-from-a-backup-not-rehearsed) | Restore from a backup (not rehearsed) | - |
@@ -31,10 +31,11 @@ Before every action in the console, check that the selected row says `blockevide
 
 - **The deploy kit must be on GitHub.** The instance clones the repo from GitHub, so push your local commits first.
   Pushing them is the force-push you are holding back for the history rewrite (TEST_CHECKLIST DR.9).
-- **Instance type and the Free plan.** You chose **t3.large** (2 vCPU, 8 GiB). It is not on AWS's
-  "free tier eligible" list for accounts created after 15 July 2025, so the Free plan may refuse to launch it.
-  **m7i-flex.large** has the same 2 vCPU and 8 GiB, is on that list, and works with every script here. If t3.large is
-  refused at launch, pick m7i-flex.large and change nothing else. Under the Free plan, both draw on your credits.
+- **Instance type: m7i-flex.large** (2 vCPU, 8 GiB, x86_64; owner decision D-096). It is on AWS's "free tier
+  eligible" list for accounts created after 15 July 2025, and it has no CPU-credit setting that can bill extra. Under
+  the Free plan it draws on your credits like everything else. **Fallback only:** if the console shows no m7i-flex.large
+  capacity in ap-south-1, t3.large is the same size and works with every script here. Set its *Credit specification*
+  to **Standard**, though the Free plan may refuse it, because t3.large is not on the eligible list.
 - You need: an SSH client (built into Windows 10/11 PowerShell), a GitHub account for Vercel, and a DuckDNS account
   (step 2).
 
@@ -113,11 +114,11 @@ EC2 → Instances → **Launch instances**:
 |---|---|
 | Name and tags | Name `blockevidence`. Then **Add additional tags**: `Project` = `BlockEvidence`, resource types **Instances, Volumes, Network interfaces** |
 | Application and OS image | Quick Start → **Ubuntu** → **Ubuntu Server 22.04 LTS (HVM), SSD Volume Type**, architecture **64-bit (x86)**. Make sure it says 22.04, not 24.04 |
-| Instance type | **t3.large**. If the Free plan refuses it: **m7i-flex.large** (see step 0) |
+| Instance type | **m7i-flex.large** (search "m7i-flex" in the type list). t3.large only as the fallback in step 0 |
 | Key pair | **blockevidence-ec2**, not the whymatch one |
 | Network settings → Edit | VPC: default. Subnet: No preference. **Auto-assign public IP: Enable**. Firewall: **Select existing security group** → **blockevidence-sg only** (remove any other group that is pre-selected) |
 | Configure storage | **30 GiB, gp3** (3000 IOPS / 125 MB/s are included in gp3's price), Delete on termination: Yes, Encrypted: Yes (default AWS key) |
-| Advanced details → Credit specification | **Standard** (t3 only). "Unlimited", the t3 default, bills extra when the CPU stays busy for long, which a Maven build and chaincode builds can cause. On Standard the CPU slows down instead |
+| Advanced details → Credit specification | Not shown for m7i-flex (only T-family types have it). On the t3.large fallback: **Standard**, because "Unlimited" bills extra when the CPU stays busy, which Maven and chaincode builds can cause |
 | Advanced details → Metadata version | **V2 only (token required)**. `duckdns-update.sh` uses IMDSv2 |
 | Advanced details → Metadata response hop limit | **1**: the host can read the metadata, containers cannot |
 | Advanced details → Termination protection | **Enable**: Terminate would delete the disk and the ledger with it |
@@ -307,19 +308,137 @@ This is the demo-only login model (DEPLOYMENT_READINESS ops notes): all six role
 
 ## 5. Vercel frontend and CORS
 
-The exact steps and the smoke test on the live URLs are added in the next part of this runbook (Phase B). In short:
-deploy `frontend/` to Vercel with `NEXT_PUBLIC_API_URL=https://<name>.duckdns.org`, then put the Vercel production
-origin into the server's CORS list and apply it:
+The frontend is a static Next.js site on Vercel. The visitor's browser calls the backend directly at
+`https://<name>.duckdns.org`; Vercel never proxies the API. Two values tie them together, each set on its own side:
+
+| Where | Variable | Value |
+|---|---|---|
+| Vercel (build time) | `NEXT_PUBLIC_API_URL` | `https://<name>.duckdns.org`, no trailing slash, no path |
+| EC2 `/opt/blockevidence/.env` | `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` | `https://<project>.vercel.app`, exactly the production domain, no trailing slash |
+
+Do step 4 first: the API must already answer on `https://<name>.duckdns.org`.
+
+### 5.1 Create the Vercel project
+
+1. Open <https://vercel.com> and sign up or log in **with GitHub** (the Hobby plan is enough).
+2. **Add New… → Project → Import Git Repository**. If `Crime_evidence_Spring` is not listed, click **Adjust GitHub App
+   Permissions** and grant access to that one repository only.
+3. Click **Import** on `debopamghosh12/Crime_evidence_Spring`, then on the **Configure Project** screen:
+
+   | Setting | Value |
+   |---|---|
+   | Project Name | for example `blockevidence`. This becomes `https://blockevidence.vercel.app`; if the name is taken, Vercel adds a suffix. The real domain is shown after the first deploy |
+   | Framework Preset | **Next.js** (detected once the root directory is set) |
+   | Root Directory | **Edit → `frontend`** → Continue. This is the most important setting: the repo root is the Spring Boot backend |
+   | Build and Output Settings | leave every default (`next build`, `.next`, install = `npm install`, which uses `frontend/package-lock.json`) |
+   | Environment Variables | Key `NEXT_PUBLIC_API_URL`, Value `https://<name>.duckdns.org` → **Add** |
+
+4. **Deploy.** The build takes 1-2 minutes. If it fails with `NEXT_PUBLIC_API_URL is not set` or `... is not https`,
+   the variable is missing or wrong. That message is a deliberate guard (D-07), not a bug: fix the variable and
+   redeploy.
+5. Then open the project → **Settings**:
+   - **Build and Deployment → Node.js Version → 22.x** → Save. Next 16 needs at least 20.9, and 22 is the LTS.
+   - **Environment Variables:** make sure `NEXT_PUBLIC_API_URL` is ticked for **Production and Preview**. Without it a
+     Preview build fails on the same guard. Preview deployments still cannot *use* the API, because CORS admits
+     only the production domain (D-098).
+   - **Domains:** note the production domain, for example `blockevidence.vercel.app`. This is the one URL you
+     give out and open. The long per-deployment URLs (`blockevidence-git-main-…vercel.app`, `blockevidence-abc123…
+     .vercel.app`) are refused by CORS by design.
+
+`NEXT_PUBLIC_API_URL` is baked into the JavaScript at build time. If you change it, you must **redeploy**
+(Deployments → ⋯ → Redeploy); saving the variable is not enough. Each `git push` to `main` redeploys the site
+automatically.
+
+### 5.2 Allow the production domain in CORS (on the instance)
 
 ```bash
 $ sudo sed -i 's|^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=.*|BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=https://<project>.vercel.app|' /opt/blockevidence/.env
-$ sudo deploy/update.sh --no-pull
+$ sudo grep '^BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS=' /opt/blockevidence/.env
+$ cd ~/blockevidence && sudo deploy/update.sh --no-pull
 ```
 
-Until then, the CORS list holds `https://<name>.duckdns.org`, a placeholder that is valid for the startup guard and
-lets no other site in.
+The value is exactly the address-bar origin: `https://`, the host, nothing after it. A trailing `/`, a path, `http://`
+or `*` makes the startup guard refuse to start the backend (section 7 shows how to read the message). `update.sh
+--no-pull` recreates only the backend and Caddy with the new `.env`, then runs the health check.
 
----
+Check that the preflight now admits the site, from PowerShell:
+
+```powershell
+PS> curl.exe -s -o NUL -D - -X OPTIONS "https://<name>.duckdns.org/api/auth/login" -H "Origin: https://<project>.vercel.app" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
+```
+
+Expected: `HTTP/1.1 200` with `Access-Control-Allow-Origin: https://<project>.vercel.app`. With any other `Origin`
+there is no such header, or a `403 Invalid CORS request`.
+
+### 5.3 Post-deploy smoke test (on the live URLs)
+
+Run this after the first deploy, after every redeploy that matters, and before the demo. Use the **production
+domain** in a normal browser window. Every seeded account shares one password: read it on the instance with
+`sudo grep '^BLOCKEVIDENCE_DEV_SEED_PASSWORD=' /opt/blockevidence/.env`.
+
+The accounts are `<role>@blockevidence.local`: `collector`, `forensic-analyst`, `prosecutor`, `judge`, `auditor`,
+`admin`. **Log out before switching account.** One browser window holds one session (the tokens live in the tab's
+sessionStorage), so a private window is the quickest way to be two users at once.
+
+The case form and the transfer dialog ask for **user ids (UUIDs)**. A user's id is the part of the address after
+`/dashboard/` while they are logged in. To get all six at once, run this on the instance (ids are not secrets):
+
+```bash
+$ sudo docker exec blockevidence-postgres-1 psql -U blockevidence -d blockevidence -tAc "select email, id from users order by email"
+```
+
+Everything below writes to the real ledger. These records are permanent; give them names you are happy to keep, or
+`reset-all.sh` before the final demo (section 6).
+
+| # | Who | Do | Pass when |
+|---|---|---|---|
+| V1 | anyone | Open `https://<project>.vercel.app` | the landing page loads with a padlock; DevTools (F12) → Console has no CORS or mixed-content errors |
+| V2 | prosecutor | Log in | lands on the dashboard; DevTools → Network shows `POST https://<name>.duckdns.org/api/auth/login` → 200 (not `localhost`) |
+| V3 | prosecutor | Cases → new case: number e.g. `DEMO-001`, a title, *Lead officer user ID* = the collector's id → **Create** | the case is listed |
+| V4 | collector | Log in → Evidence → new: *Case Number* `DEMO-001`, a type, a description, a small file (image or PDF) → **Register Evidence** | the evidence page opens with an `EV-…` id, version 1 |
+| V5 | collector | On that evidence: **Verify Integrity** | `VERIFIED` (file hash = the ledger's hash) |
+| V6 | collector | **Request Transfer** → *Recipient User ID* = the forensic analyst's id, a reason → confirm | the transfer shows as pending |
+| V7 | forensic-analyst | Log in → Custody → the pending transfer → **Accept** | the evidence's current custodian is now the forensic analyst |
+| V8 | prosecutor | Open the evidence → **Request Disposal**, with a reason | disposal shows as pending |
+| V9 | judge | Open the evidence → **Approve (JUDGE only)** | "Disposal approved - status is now DISPOSED."; the record is still there (C-02: nothing is deleted) |
+| V10 | any | Open the evidence → **Generate Report** | `EV-…-chain-of-custody.pdf` downloads, listing registration, the transfer and acceptance, and the disposal request and approval, in order |
+| V11 | auditor | Log in → Audit log | entries for the views/downloads above. The **IP column shows your own public IP** (compare with <https://checkip.amazonaws.com> in the same browser), **not** `172.30.0.10` (Caddy) or a `172.x` Docker address |
+| V12 | (laptop) | 60 MB upload, command below | HTTP **413** |
+| V13 | (laptop) | ADMIN health, command below | `status` UP, and `ledger`, `wallet`, `eventSync` all `UP` |
+
+If V11 shows `172.30.0.10` for everything, Caddy's `X-Forwarded-For` is not being trusted: check that the Caddy
+container really has that address (`sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}'
+blockevidence-caddy-1`). If it shows a `172.17/172.18` gateway address, Docker's userland proxy is in the path.
+Report it; don't change settings at random.
+
+**V12 and V13 from PowerShell.** These commands never print the password or the token:
+
+```powershell
+PS> $base = "https://<name>.duckdns.org"
+PS> function Get-BeToken($email) {
+    $c = Get-Credential -UserName $email -Message "BlockEvidence seed password"
+    $b = @{ email = $c.UserName; password = $c.GetNetworkCredential().Password } | ConvertTo-Json
+    (Invoke-RestMethod -Method Post "$base/api/auth/login" -ContentType "application/json" -Body $b).accessToken
+}
+
+# V13: ADMIN health
+PS> $t = Get-BeToken "admin@blockevidence.local"
+PS> (Invoke-RestMethod "$base/actuator/health" -Headers @{ Authorization = "Bearer $t" }) | ConvertTo-Json -Depth 6
+
+# V12: a 60 MB upload as the collector must be refused with 413 before it reaches IPFS or the ledger
+PS> $t = Get-BeToken "collector@blockevidence.local"
+PS> $f = Join-Path $env:TEMP "be-60mb.bin"; fsutil file createnew $f 62914560 | Out-Null
+PS> '{"caseId":"DEMO-001","type":"DIGITAL","description":"413 check"}' | Set-Content -Encoding ascii (Join-Path $env:TEMP "be-meta.json")
+PS> curl.exe -s -o NUL -w "HTTP %{http_code}`n" -H "Authorization: Bearer $t" -H "Expect:" `
+    -F "metadata=@$env:TEMP\be-meta.json;type=application/json" -F "file=@$f;type=application/octet-stream" "$base/api/evidence"
+PS> Remove-Item $f, (Join-Path $env:TEMP "be-meta.json"); Remove-Variable t
+```
+
+Expected: `HTTP 413`. The limit is 50 MB per file (`UPLOAD_MAX_FILE_SIZE`). Nothing is pinned or written for a
+refused upload. `HTTP 000` / connection reset instead of 413 means the connection was cut before the answer was read.
+Run it once more, and report it if it repeats.
+
+Write the results into `docs/TEST_CHECKLIST.md` → "EC2 — run on the instance" (V1-V13), with what you actually saw.
 
 ## 6. Daily use: stop, start, redeploy, back up
 
@@ -504,8 +623,8 @@ $ sudo docker inspect -f '{{.Name}} OOMKilled={{.State.OOMKilled}} exit={{.State
   everything back in order.
 - **`Swap: 0B`:** run `sudo deploy/vm-setup.sh` again; it re-creates the swap file.
 - **It keeps happening:** the backend is capped at 1536 MB (about 1.1 GB heap) in `docker-compose.prod.yml`. Stop the
-  instance and change its type to 16 GiB (Actions → Instance settings → Change instance type → `t3.xlarge` or
-  `m7i-flex.xlarge`). That uses credits about twice as fast.
+  instance and change its type to 16 GiB (Actions → Instance settings → Change instance type → `m7i-flex.xlarge`). That
+  uses credits about twice as fast.
 
 ### `fabric-up.sh` refuses: "a network (or part of one) already exists"
 

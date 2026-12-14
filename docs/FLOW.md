@@ -44,6 +44,12 @@ operator (sudo, over SSH): vm-setup.sh (once) -> fabric-up.sh (once: network.sh 
   -> backup-identities.sh; later update.sh / chaincode-upgrade.sh (deploy_cc.sh with VER/SEQ+1) / reset-all.sh
   (full backup -> compose down + delete postgres/ipfs volumes -> network.sh down -> fabric-up.sh)
 ```
+```
+browser ─ https://<project>.vercel.app (static Next.js, NEXT_PUBLIC_API_URL inlined at build) ─ JS calls
+          https://<name>.duckdns.org/api/... directly: CORS preflight (OPTIONS) -> SecurityConfig CorsConfiguration
+          allows exactly BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS (else 403) -> the request path above; tokens live in the
+          tab's sessionStorage (no cookies, so no SameSite/third-party-cookie issue across the two sites)
+```
 Every Fabric CLI call from the scripts goes through `chaincode/scripts/fab_env.sh` as Org1's admin on the host
 (localhost ports, bound to 127.0.0.1 by the VM's Docker daemon); the application itself still reaches Fabric only
 through `LedgerService` (C-01).

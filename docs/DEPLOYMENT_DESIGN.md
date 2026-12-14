@@ -239,7 +239,7 @@ Fabric bootstrap only, no backend/frontend yet) before committing to the rest - 
 | # | Decided | Where |
 |---|---|---|
 | Provider | **AWS EC2, region ap-south-1 (Mumbai)**, the owner's existing account on the credit-based Free plan (ends 9 June 2027; back everything up and download it before then). Replaces Azure, which `DEPLOYMENT_READINESS.md` assumed | D-090 |
-| DEPLOY-Q7 size | **t3.large** (2 vCPU, 8 GiB), Ubuntu 22.04 LTS x86_64, 30 GiB gp3. m7i-flex.large is the same size and free-tier eligible, so it is the fallback if the Free plan refuses t3.large | D-090, `deploy/README.md` 1.3 |
+| DEPLOY-Q7 size | **m7i-flex.large** (2 vCPU, 8 GiB, free-tier eligible), Ubuntu 22.04 LTS x86_64, 30 GiB gp3; t3.large (same size, not eligible) only as a capacity fallback | D-090, D-096, `deploy/README.md` 1.3 |
 | Running pattern | Stopped when not in use; a new public IP on every start; **no Elastic IP** (costs credits while stopped) | D-090 |
 | DEPLOY-Q8 domain | **Free DuckDNS subdomain**, updated on every boot from IMDSv2 (`deploy/duckdns-update.sh`) | D-090 |
 | DEPLOY-Q3 proxy | **Caddy**, automatic Let's Encrypt on the DuckDNS name | D-091 |

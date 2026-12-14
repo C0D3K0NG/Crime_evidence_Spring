@@ -1,7 +1,7 @@
 # Feature: EC2 deployment kit (deploy/) - Phase A
 
 **Scope (owner, 2026-12-14):** everything needed to run the real-Fabric stack on one AWS EC2 instance (ap-south-1,
-t3.large, Ubuntu 22.04, DuckDNS, Caddy, stopped when idle), built without access to AWS. The owner runs it and reports
+m7i-flex.large (D-096; first written for t3.large), Ubuntu 22.04, DuckDNS, Caddy, stopped when idle), built without access to AWS. The owner runs it and reports
 back. Reuses the readiness work (guard, RemoteIpValve, prod overlay, DR.8) unchanged. Phases: A (scripts + runbook,
 this file), B (Vercel + live smoke test), C (docs, EC2 checklist, cost note). Decisions D-090..D-095; rollback in
 ROLLBACK.md (tag `pre-ec2-deploy`); flow in FLOW.md section 0b; evidence in TEST_CHECKLIST EC2-L.
@@ -47,7 +47,7 @@ WSL flow are untouched (EC2-L.15).
   - `caddy:2` locally is exactly `caddy:2.11.9`.
 - **AWS Free plan:** AWS's EC2 and Billing docs list t3.large as NOT free-tier eligible for accounts created after
   2025-07-15; m7i-flex.large is eligible. The docs do not say whether the Free plan refuses to launch a non-eligible
-  type. The runbook keeps the owner's t3.large and names m7i-flex.large as the drop-in fallback. Also: the Free plan
+  type. The owner then switched to m7i-flex.large (D-096); t3.large stays as a fallback mention only. Also: the Free plan
   lasts 6 months, and the account closes when it ends; that matches the owner's 9 June 2027 date.
 - **Defense in depth beyond the brief** (D-092): with Docker's default bind address set to 127.0.0.1, Fabric's ports
   (CA admin `adminpw`) are not on a public interface even if the security group were ever misconfigured.
@@ -93,3 +93,41 @@ Verified:
 - The restore procedure (README section 8, explicitly marked not rehearsed).
 
 These go into the "run on EC2" checklist in Phase C.
+
+## Owner follow-ups after Phase A (2026-12-14)
+
+- **Instance type:** m7i-flex.large from the start (D-096). Runbook step 0/1.3, the OOM advice and DEPLOYMENT_DESIGN
+  section 6 updated; t3.large is a fallback mention only.
+- **CA `adminpw`:** kept and recorded as an accepted demo risk (KNOWN_GAPS B, D-097). It is not simple to change:
+  three places in pinned upstream fabric-samples, effective only at CA database creation, plus `bootstrap_registrar.sh`.
+  Its exposure is nil off the host: published on 127.0.0.1 only, and not in the security group.
+
+## Phase B: Vercel and the live smoke test
+
+**Scope:** exact Vercel settings, the server-side CORS step, and a post-deploy smoke test on the live URLs (runbook
+section 5, D-098).
+
+**Facts checked before writing:**
+- `frontend/next.config.ts` already fails a production build without an https `NEXT_PUBLIC_API_URL` (D-07).
+- `src/lib/api.ts` uses `${API_BASE_URL}/api/...`, so the URL must have no trailing slash.
+- Tokens live in sessionStorage, not cookies, so the cross-site pair (vercel.app and duckdns.org) needs no cookie
+  settings.
+- CORS allows only `Authorization` and `Content-Type` headers and exact origins.
+- The smoke steps use the UI's real labels: "Request Transfer", "Verify Integrity", "Generate Report", "Request
+  Disposal", "Approve (JUDGE only)", and Custody → "Accept".
+- The case form and the transfer dialog take user UUIDs, so the runbook gives a `psql` one-liner (rehearsed locally)
+  and the `/dashboard/<id>` address-bar trick.
+- The workflow order respects the chaincode's rules: only the custodian can transfer, and there can be no transfer
+  while a disposal is pending. So the order is transfer and accept first, then disposal, then the report.
+- Audit IP: on Linux, Docker's published ports DNAT external traffic with the client address preserved, Caddy
+  appends it to `X-Forwarded-For`, and RemoteIpValve trusts only 172.30.0.10. So V11 should show the visitor's IP;
+  not observable until EC2.
+
+**Verified locally:** EC2-L.16 (frontend production build), EC2-L.17 (the laptop-side commands: V12 413, V13 health,
+CORS preflight 200/403).
+
+**Not verified until it runs live:**
+- V1-V11 in a browser.
+- The Vercel build on Vercel's own infrastructure.
+- The real client IP in the audit log (V11).
+

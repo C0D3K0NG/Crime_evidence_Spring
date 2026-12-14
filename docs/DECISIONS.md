@@ -1066,3 +1066,33 @@ to `~/blockevidence-backups`, owned by the login user and 0600, so `scp` can fet
 volumes, which is only consistent with the peers and orderer stopped, so it stops them. The volumes are read through a
 throwaway `postgres:16-alpine` container, not Docker's data directory.
 
+## D-096 — m7i-flex.large instead of t3.large (owner decision, 2026-12-14; amends D-090)
+
+After the Phase A finding that t3.large is not free-tier eligible for accounts created after 2025-07-15, the owner chose
+m7i-flex.large from the start: the same 2 vCPU and 8 GiB on x86_64, on AWS's eligible list, and not a T-family burstable
+type, so there is no Unlimited-credit surcharge to guard against. The 30 GiB gp3 volume, 4 GiB swap and the backend's
+1536 MB cap are unchanged, since the memory is the same. t3.large is kept in the runbook only as the fallback if
+ap-south-1 has no m7i-flex capacity, with Credit specification Standard. No script depends on the instance type.
+
+## D-097 — Fabric CA bootstrap password `adminpw` kept, recorded as an accepted demo risk (owner question, 2026-12-14)
+
+Changing it is not a one-line change in `fabric-up.sh`. The `admin:adminpw` bootstrap identity is hard-coded in three
+places in the pinned fabric-samples (`compose/compose-ca.yaml`, one `-b` per CA, and `organizations/fabric-ca/
+registerEnroll.sh`, which enrolls the org admins with it). It only takes effect when a CA database is first created. So a
+change means patching pinned upstream files before `network.sh up`, which network.sh's own flows do not expect, and
+`bootstrap_registrar.sh` would need to follow it (it reads the secret back from the container's command line). Rejected
+for a demo whose CA ports are published on 127.0.0.1 only (D-092) and closed in the security group: the password is only
+usable by someone who already has root on the VM, and such a person can read the CA's admin keys from disk directly.
+Recorded in KNOWN_GAPS B.
+
+## D-098 — Vercel: root `frontend/`, Next.js preset, Node 22, API URL for Production and Preview, CORS for the production domain only (2026-12-14)
+
+The frontend is a subfolder of the backend repo, so Vercel's Root Directory is `frontend`; the Next.js preset's
+default build (`next build`) and install are used unchanged. Node.js 22.x was chosen because Next 16 needs at least
+20.9; 22 is the current LTS that Vercel offers. `NEXT_PUBLIC_API_URL` is set for Production AND Preview: `next.config.ts`
+(D-07) fails any production build without it, so a Preview-only miss would turn every branch push into a failed build.
+But only the production origin `https://<project>.vercel.app` goes into `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS`, per the owner's
+DEPLOY-Q6. Preview URLs therefore build but cannot call the API, which is stated in the runbook rather than worked around
+with an origin pattern. The guard (D-086) only accepts exact https origins anyway. Verified locally: `next build` with
+`NEXT_PUBLIC_API_URL=https://example-name.duckdns.org` exits 0 and the URL is inlined into the client bundle.
+

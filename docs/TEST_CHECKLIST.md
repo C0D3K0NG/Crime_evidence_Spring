@@ -2928,6 +2928,8 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.13 | Caddy over TLS (`BLOCKEVIDENCE_PUBLIC_HOST=localhost`, Caddy's local CA) | PASS: health, 308 redirect, headers, **60 MB -> 413 over TLS 3/3** |
 | EC2-L.14 | `systemd-analyze verify` on the unit; `caddy validate` on the Caddyfile | PASS |
 | EC2-L.15 | Compose: base file unchanged; overlay renders; missing `BLOCKEVIDENCE_PUBLIC_HOST` named | PASS |
+| EC2-L.16 | Phase B: the frontend builds as Vercel will build it (`frontend/`, `next build`, an https API URL) | PASS: exit 0, URL inlined into the client bundle |
+| EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
 EC2-L.2  vm-setup.sh on ubuntu:22.04 (container exit=0; fake DuckDNS token found in the log: 0 times)
@@ -2982,6 +2984,17 @@ EC2-L.15 docker-compose.yml, Dockerfile, src/: identical to pre-ec2-deploy
          / postgres 127.0.0.1:5433 ; without BLOCKEVIDENCE_PUBLIC_HOST: "required variable BLOCKEVIDENCE_PUBLIC_HOST is
          missing a value: set BLOCKEVIDENCE_PUBLIC_HOST (e.g. blockevidence.duckdns.org) in .env"
 ```
+EC2-L.16 cd frontend; NEXT_PUBLIC_API_URL=https://example-name.duckdns.org npx next build
+         -> 15 routes (/, /login, /dashboard/[userId]/{activity,analytics,audit,cases,cases/[caseId],custody,evidence,
+            evidence/[id],evidence/new,notifications}, ...); exit=0
+         files in .next/static containing "example-name.duckdns.org": 1
+EC2-L.17 (PowerShell; base http://127.0.0.1:8080; same Invoke-RestMethod/curl.exe lines as runbook 5.3, Get-Credential
+         replaced by a variable read from the local env file, never printed)
+         V13: status=UP ledger=UP wallet=UP eventSync=UP
+         V12: HTTP 413
+         preflight, configured origin:  HTTP/1.1 200 / Access-Control-Allow-Origin: https://frontend.example
+         preflight, https://evil.example: HTTP/1.1 403 / Invalid CORS request
+         not run here: the Get-Credential prompt itself (interactive), and V1-V11 in a browser (need the live URLs)
 Fixes made because of these runs:
 - EC2-L.8: crypto archive.
 - MANIFEST `repo_commit: unknown`: root git in a user-owned clone, which the VM will also have; fixed with

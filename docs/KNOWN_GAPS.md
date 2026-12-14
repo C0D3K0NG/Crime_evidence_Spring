@@ -28,6 +28,7 @@ These were considered, judged out of scope for the final-year deliverable, and a
 | **Free-text ledger fields (`reason`, `note`/`notes` on status change, disposal, transfer) are length-checked only, never content-checked.** A user could type personal data into one and it becomes permanently immutable. Not a C-06 violation (the system never adds personal data itself), but a real human-input residual, found by the F4 audit | OPEN, accepted (content-scanning free text is out of scope) | docs/features/f4-personal-data-off-chain-audit.md |
 | Access tokens outlive user deactivation by up to 15 min; refresh tokens are not purged | OPEN | ARCHITECTURE section 10 |
 | Read access is not limited by case (A5 unscheduled): any authenticated role reads any evidence | OPEN | D-019, B3 write-up |
+| **EC2: the Fabric CAs keep test-network's bootstrap password `admin:adminpw`** (all three CAs) | OPEN, **accepted demo risk** (2026-12-14). The CA ports are published on 127.0.0.1 only (Docker default bind, D-092) and are not opened in the security group, so the password is reachable only from a root shell on the VM, which can read the CA keys anyway. Changing it would mean patching pinned fabric-samples files (D-097) | DECISIONS D-092, D-097; deploy/README.md 1.2 |
 | Upload type check trusts the client-declared content type; no content sniffing or malware scan | OPEN | D-026 |
 | No rate limiting (K4), no HTTPS/CORS/headers hardening (K5) | NOT BUILT (later phases) | FEATURE_LIST.md |
 
