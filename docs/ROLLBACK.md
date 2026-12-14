@@ -1,5 +1,16 @@
 # Rollback
 
+## mvnw executable + Dockerfile chmod + fabric-up.sh --resume-from/--check, written 2026-12-14 BEFORE the change
+
+**Revert target:** local tag `pre-mvnw-resume-fix` (= origin/main `6be5421`). Changes: git file modes (mvnw and 13
+helper scripts to 100755; no content change), one added `RUN chmod +x mvnw` line in `Dockerfile` (build stage only;
+the runtime image is unchanged), and `deploy/fabric-up.sh` gains `--resume-from 6|7|8` and `--check N` (a normal run
+without arguments keeps exactly the same stages). Undo: `git revert` the fix commit, or
+`git checkout pre-mvnw-resume-fix -- Dockerfile deploy/fabric-up.sh` (modes: `git update-index --chmod=-x <file>`).
+**On the VM:** nothing on disk/in Docker is changed by pulling the fix; reverting it only removes the resume option.
+**Re-check after a rollback:** local `docker compose build backend` (Docker Desktop checkouts are unaffected by the
+mode), `./mvnw -B test`, shellcheck on deploy/*.sh.
+
 ## Container/volume/network detection fix in deploy/ (fabric-up preflight false positive), written 2026-12-14 BEFORE the change
 
 **Revert target:** local tag `pre-detection-fix` (= origin/main `7b8a57a`). Touches `deploy/lib.sh` (container_state and new
