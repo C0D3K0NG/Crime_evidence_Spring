@@ -1,0 +1,48 @@
+#!/bin/bash
+# deploy/health-check.sh - is the deployment healthy right now?
+#
+#   sudo deploy/health-check.sh [--wait SECONDS] [--restart-backend-once] [--public]
+#
+# Checks, as the seeded ADMIN over 127.0.0.1:8080, that /actuator/health is UP with ledger, wallet and eventSync
+# all UP, and prints every component. --wait keeps trying for that long (boot.sh: 300). --public also checks
+# https://<name>.duckdns.org through Caddy and prints the certificate's issuer and expiry.
+# --restart-backend-once: if the components are still not UP when the wait runs out, restart the backend ONCE and
+# check again. The event listener reconnects to a restarted peer by itself (EventSyncListener backoff); this is the
+# fallback if it is still backing off long after Fabric came back. Never more than one restart, so it cannot loop.
+# Exit 0 = healthy, 1 = not.
+# shellcheck source=lib.sh
+. "$(dirname "$0")/lib.sh"
+require_root
+wait_s=0; restart_once=0; public=0
+while (( $# )); do
+  case $1 in
+    --wait) wait_s=$2; shift 2 ;;
+    --restart-backend-once) restart_once=1; shift ;;
+    --public) public=1; shift ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+
+stage "backend container"
+wait_backend_healthy "$(( wait_s > 60 ? wait_s : 60 ))" || die "the backend container is not healthy"
+
+stage "ADMIN /actuator/health (ledger, wallet, eventSync must be UP)"
+if ! health_wait "$wait_s"; then
+  (( restart_once )) || die "not every required component is UP"
+  info "restarting the backend once"
+  dc restart backend
+  wait_backend_healthy 300 || die "the backend did not come back after the restart"
+  health_wait 180 || die "still not every required component is UP after one restart"
+fi
+
+if (( public )); then
+  host=$(require_env BLOCKEVIDENCE_PUBLIC_HOST)
+  stage "public https://$host (through Caddy)"
+  pub_ok() { curl -sS --max-time 10 "https://$host/actuator/health" | jq -e '.status == "UP"'; }
+  # A first certificate takes a few seconds to a minute; a renewed one is already on Caddy's volume.
+  wait_until 120 10 "https://$host/actuator/health answers UP with a trusted certificate" pub_ok ||
+    die "the public URL does not answer. Caddy's view: docker logs --tail 50 ${COMPOSE_PROJECT}-caddy-1"
+  cert=$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -issuer -enddate 2>/dev/null || true)
+  info "certificate: $(tr '\n' ' ' <<<"$cert")"
+fi
+stage "healthy"
