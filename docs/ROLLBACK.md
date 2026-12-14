@@ -1,5 +1,27 @@
 # Rollback
 
+## Deployment readiness (docs/DEPLOYMENT_READINESS.md), written 2026-12-14 BEFORE any fix
+
+**Revert target:** local git tag `pre-deploy-readiness` (commit `0d2873e`, the last commit before this work;
+tag not pushed). Each fix is its own commit, so a single concern can be undone with `git revert <sha>`;
+everything at once with `git reset --hard pre-deploy-readiness` (destroys uncommitted work - stash first).
+
+**What this stage touches:** `docker-compose.yml` (port binds to 127.0.0.1, seed password now required),
+new `docker-compose.prod.yml`, `Dockerfile` (fixed UID, HEALTHCHECK, JVM memory), `.dockerignore`,
+`.env.example`, `application.yml` (guard flag, forwarded headers, explicit graceful shutdown), a new startup
+listener (`RealLedgerGuard`) registered in `META-INF/spring.factories`, `scripts/fabric/enroll_users.sh`
+(`PG_CONTAINER`), frontend `api.ts` / `next.config.ts` / pages' `console.error` / login placeholder /
+401 interceptor, README, and the removal of `frontend/lint_log*.txt` and the progress-report PDF from git (the
+PDF stays on disk, newly gitignored). No Flyway migration, no chaincode change, no endpoint added or removed.
+
+**Non-git side effects:** none on Fabric or the WSL wallet. Step 3 creates throwaway Docker volumes/containers
+under a separate Compose project name; remove with `docker compose -p <name> down -v`.
+
+**What to re-check after a rollback:** `./mvnw -B test` (baseline 255/0/0), `npm run build` in `frontend/`,
+`docker compose up` with the pre-existing `.env` (note: after rollback the seed password is optional again),
+and that `frontend/src/components/BlockEvidence_Progress_Report.pdf` still exists on disk if it was wanted -
+a rollback re-tracks it, so re-check it is not pushed.
+
 ## Frontend integration (frontend/), written 2026-09-23 BEFORE copying anything
 
 **Revert target:** git tag `v1.0-backend` (commit `cb0b068`, pushed to origin) - the entire backend, chaincode
