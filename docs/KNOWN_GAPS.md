@@ -64,7 +64,12 @@ H1-H4/A6 specifics, all found while building them:
   (found live, DECISIONS D-054) - the projection is a current-state table by design.
 - **A6's VIEW/DOWNLOAD auditing covers evidence access only** (`GET /api/evidence/{id}` and its verify variants), not
   every read endpoint (search/dashboard/activity/cases).
-- **A6's IP address has no `X-Forwarded-For` handling**; behind a reverse proxy every entry would show the proxy's address.
+- ~~**A6's IP address has no `X-Forwarded-For` handling**; behind a reverse proxy every entry would show the proxy's address.~~
+  **RESOLVED 2026-12-14** (DEPLOYMENT_READINESS S-06, D-087): Tomcat's `RemoteIpValve` takes the client IP from
+  `X-Forwarded-For` only when the TCP peer is the configured trusted proxy (`BLOCKEVIDENCE_TRUSTED_PROXIES`, the Caddy
+  container's /32), so a client cannot forge its audited address; off by default (local dev unchanged).
+  `ForwardedClientIpIntegrationTest` (8 tests, real Tomcat). Residual: the recorded IP is only as honest as the proxy - if
+  the trusted-proxy setting is ever widened to a whole private range, any container on that network could forge it.
 - **`audit_log` and `notifications` have no retention/purge policy**; both grow without bound, same class of gap as
   `refresh_tokens` (ARCHITECTURE section 10).
 - **H4 email notifications are not built** (explicitly out of scope, no mail server configured, per the owner).

@@ -77,8 +77,11 @@ public class AuditService {
         return auth != null && auth.getPrincipal() instanceof AuthenticatedUser u ? u : null;
     }
 
-    /** No X-Forwarded-For handling: this project runs without a reverse proxy in front of it (noted as a limit,
-     *  docs/KNOWN_GAPS.md); the direct socket address is what there is to record. */
+    /** The client's address as Tomcat reports it. Behind the deployment's reverse proxy this is already the REAL
+     *  client IP: Tomcat's RemoteIpValve (application.yml server.forward-headers-strategy/remoteip, S-06) rewrites
+     *  remoteAddr from X-Forwarded-For only when the request comes from the configured trusted proxy, so no
+     *  header parsing belongs here - doing it here would trust headers from any client. Locally (no proxy, valve
+     *  off) it is the direct socket address, exactly as before. */
     private static String currentIp() {
         var attrs = RequestContextHolder.getRequestAttributes();
         if (attrs instanceof ServletRequestAttributes servletAttrs) {

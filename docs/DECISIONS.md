@@ -966,3 +966,16 @@ listener returns immediately, so local dev, memory-ledger and every test start e
 are collected and reported together, each naming the variable or path, never a secret's value. The `dev` profile
 check was added beyond the Q7 list: without it no user can exist (A4 unbuilt), and the seed-password check would
 otherwise report a confusing "not set".
+
+## D-087 — Real client IP via Tomcat's RemoteIpValve, trusting one proxy address only (2026-12-14)
+
+Chose Spring Boot's `server.forward-headers-strategy=native` (Tomcat `RemoteIpValve`) with
+`server.tomcat.remoteip.internal-proxies` set from `BLOCKEVIDENCE_TRUSTED_PROXIES` (owner answer Q6: the Caddy
+container's own address, a /32 on the prod Docker network). Rejected a hand-written `X-Forwarded-For` parser in
+`AuditService`: it would fix one of the three `getRemoteAddr()` callers (the 401/403 handlers record IPs too), and
+code that parses the header itself is exactly where "trust it from anyone" bugs come from. Rejected Spring's
+`ForwardedHeaderFilter` (`framework` strategy): it has no trusted-proxy concept and believes every client.
+Rejected Boot's default `internal-proxies` (every RFC 1918 range): on the VM that would trust any container on any
+Docker network. Both settings default to off/empty, so local dev records the socket address exactly as before.
+`X-Forwarded-Proto` from the same proxy also makes `request.getScheme()` https, fixing Swagger's server URL (N-08).
+Verified with real Tomcat on a random port (`ForwardedClientIpIntegrationTest`), not MockMvc, which bypasses valves.

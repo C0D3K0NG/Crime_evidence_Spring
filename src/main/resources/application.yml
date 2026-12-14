@@ -21,6 +21,23 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # S-06 / N-08 (docs/DEPLOYMENT_READINESS.md): the real client IP behind the reverse proxy, for A6's audit log
+  # (AuditService, ApiAuthenticationEntryPoint, ApiAccessDeniedHandler all read request.getRemoteAddr()).
+  # "native" installs Tomcat's RemoteIpValve, which rewrites remoteAddr/scheme from X-Forwarded-For/-Proto ONLY
+  # when the TCP peer is in internal-proxies; from anyone else the headers are ignored, so a client cannot forge
+  # its audited IP. Walking X-Forwarded-For right to left, it stops at the first address that is not a trusted
+  # proxy, so a fake left-hand entry a client prepends is never chosen either.
+  # Default "none" + empty trusted list = exactly today's behaviour (direct socket address, headers ignored).
+  # docker-compose.prod.yml sets both: native, and the Caddy container's fixed address only (CIDR, e.g.
+  # 172.30.0.10/32). Never set a broad range here - Boot's own default trusts all private networks.
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      # With "native", X-Forwarded-Proto from the same trusted proxy is honoured too (Boot's default protocol
+      # header), so request.getScheme() is https behind TLS termination and Swagger's generated server URL is
+      # https:// (N-08) instead of a mixed-content http:// one. Not set explicitly: a protocol-header here would
+      # install the valve even when the strategy is "none".
+      internal-proxies: ${BLOCKEVIDENCE_TRUSTED_PROXIES:}
 
 management:
   endpoints:
