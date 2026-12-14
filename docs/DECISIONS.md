@@ -992,3 +992,13 @@ The Fabric material is one curated host directory (`FABRIC_HOST_DIR`, mounted `:
 rather than the test-network `organizations/` tree, which would also expose every org's admin keys. The backend
 joins Fabric's external `fabric_test` network and an `edge` network (172.30.0.0/24) where the proxy gets the fixed
 172.30.0.10 trusted by D-087.
+
+## D-089 — Removing the progress-report PDF from history with `git filter-repo`, default hash rewriting (2026-12-14)
+
+Owner-approved removal of one path from every commit. Chose `git filter-repo --invert-paths --path <pdf>` over
+`git filter-branch`/BFG: it is the tool git itself recommends, matches by exact path (BFG matches by file name
+anywhere) and rewrites in one pass. Kept its default of updating abbreviated hashes cited in commit messages
+(2 messages) instead of `--preserve-commit-hashes`, because otherwise they would point at SHAs that no longer exist. The
+repo had an old `already_ran` marker (2026-09-23); answered "no" to continuing that run, because its commit map
+describes a history that is gone. Backups (bundle + mirror) are in ROLLBACK.md.
+

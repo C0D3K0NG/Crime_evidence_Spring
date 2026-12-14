@@ -179,6 +179,27 @@ Environment: default (Fabric) profile app on `localhost:8080`; `FabricLedgerServ
 chaincode `evidence` **v1.2 seq 3**, both orgs endorsing; PostgreSQL 16 container on 5433 (Flyway applied `V3 case_evidence_links` at startup); Kubo in `--offline` mode.
 **Not run, by owner decision:** single-org endorsement failure, orderer outage, peer failover, load (docs/KNOWN_GAPS.md A). **A2 is design only, not implemented** (see below).
 
+
+### DR.9 Progress-report PDF removed from all of git history — run 2026-12-14
+`git filter-repo` a40bce548d2c (pip install --user). The repo carried an old `.git/filter-repo/already_ran` from a
+2026-09-23 run, so filter-repo asked whether to continue it; answered **N** (fresh run, old map discarded).
+```
+$ echo N | python -m git_filter_repo --invert-paths --path frontend/src/components/BlockEvidence_Progress_Report.pdf --force
+HEAD is now at 3423788 docs: real Fabric write through the containerised prod-overlay backend (DR.8)
+$ git log --all --oneline -- frontend/src/components/BlockEvidence_Progress_Report.pdf | wc -l      -> 0
+$ (every commit) git ls-tree -r --name-only <c> | grep BlockEvidence_Progress_Report.pdf             -> no hits
+$ git rev-list --all | wc -l                                       -> before: 53  after: 53
+$ old vs new commit (from .git/filter-repo/commit-map), tree diff + author/committer/dates:
+     32 tree=[frontend/src/components/BlockEvidence_Progress_Report.pdf ] meta=same
+     21 tree=[identical] meta=same
+$ git diff --stat e8927bd 3423788                                  -> (empty: final tree identical)
+commit messages: 2 changed, both by filter-repo updating a cited hash to its new value:
+  c4408d8: "in 2678896" -> "in 9ec7fca"      c62c47b: "pre-deploy-readiness (0d2873e)" -> "(448b7ee)"
+$ git log --oneline pre-deploy-readiness..HEAD                     -> 17 commits (the 16 fix/doc commits + DR.8)
+$ git remote add origin https://github.com/debopamghosh12/Crime_evidence_Spring.git   (filter-repo had removed it)
+$ ./mvnw -B test   -> Tests run: 296, Failures: 0, Errors: 0, Skipped: 1 ; BUILD SUCCESS (same as before the rewrite)
+local file frontend/src/components/BlockEvidence_Progress_Report.pdf: still present (17566 bytes), ignored
+```
 ### P3.1 Automated Java tests: `./mvnw -o test`
 ```
 Tests run: 4, Failures: 0, Errors: 0, Skipped: 0  config.JwtPropertiesTest

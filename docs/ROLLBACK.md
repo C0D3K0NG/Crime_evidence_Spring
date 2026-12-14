@@ -1,5 +1,24 @@
 # Rollback
 
+## Git history rewrite: progress-report PDF removed from every commit (2026-12-14)
+
+**Ordering slip:** this entry was written straight AFTER the rewrite, not before it as CLAUDE.md requires. The backups below
+were made and verified first, so the rollback path existed before the edit; only the doc came late.
+
+**Backups (outside the repo, made before the rewrite):** `E:\BlockEvidence-git-backup-2026-12-14\`
+- `blockevidence-all-refs.bundle` (`git bundle create --all`; `git bundle verify` -> "is okay"): every branch and tag
+- `blockevidence-mirror.git` (a `git clone --mirror`)
+- `BlockEvidence_Progress_Report.pdf` (a copy of the local file; the original is still in `frontend/src/components/`, ignored)
+
+**Old -> new SHAs:** `main` `e8927bd` -> `3423788`; tag `pre-deploy-readiness` `0d2873e` -> `448b7ee`. The full map is in
+`.git/filter-repo/commit-map` (local only).
+
+**Restore everything as it was (before a push):** `git fetch --force --tags E:/BlockEvidence-git-backup-2026-12-14/blockevidence-all-refs.bundle "refs/heads/*:refs/heads/*"`
+(run from another branch, or `git reset --hard e8927bd` after fetching). Or replace the repo with a clone of the mirror.
+**After a push** a rollback means force-pushing the old history back, which republishes the PDF; don't.
+**Re-check after a rollback:** `git log --all -- frontend/src/components/BlockEvidence_Progress_Report.pdf`, `git remote -v`,
+`./mvnw -B test`.
+
 ## Deployment readiness (docs/DEPLOYMENT_READINESS.md), written 2026-12-14 BEFORE any fix
 
 **Revert target:** local git tag `pre-deploy-readiness` (commit `0d2873e`, the last commit before this work;

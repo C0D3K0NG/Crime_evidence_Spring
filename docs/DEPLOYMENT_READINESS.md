@@ -144,5 +144,7 @@ Vercel: `NEXT_PUBLIC_API_URL=https://<backend domain>`. Run with
 - **After first boot, check:** `docker stats` (backend capped at 1536m, ~1.1 GB heap), and that audit rows show real client
   IPs, not a Docker gateway address.
 - **Public history**: `frontend/src/components/BlockEvidence_Progress_Report.pdf` was committed in `2678896` (2026-09-23),
-  which is on `origin/main`. It is untracked now but still in the public git history. It was not rewritten, per the owner.
+  which is on `origin/main`. **Removed from every local commit on 2026-12-14** with `git filter-repo --invert-paths`, at the
+  owner's request (see ROLLBACK.md and TEST_CHECKLIST DR.9). It stays public until the owner force-pushes, and copies
+  already cloned or cached by GitHub (old SHAs, forks) are not affected by a force-push.
 

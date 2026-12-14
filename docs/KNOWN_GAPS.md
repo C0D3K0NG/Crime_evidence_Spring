@@ -42,7 +42,7 @@ Deployment readiness residuals (2026-12-14, docs/DEPLOYMENT_READINESS.md, docs/f
 | Real client IPs verified only through Docker Desktop (gateway addresses), not from the internet on Linux | OPEN, check on the VM | TEST_CHECKLIST DR.3 |
 | 1536m backend limit / ~1.1 GB heap is a sizing guess, not a measurement next to Fabric | OPEN, `docker stats` at rehearsal | DEPLOYMENT_DESIGN 4.2 |
 | One shared seed password for every role, no login rate limiting | ACCEPTED for a demo (owner, Q2). Per-user passwords need A4, rate limiting needs K4 | DEPLOYMENT_READINESS S-05/S-10 |
-| The progress-report PDF remains in public git history (`2678896`) | ACCEPTED by owner (no rewrite) | DEPLOYMENT_READINESS section 5 |
+| ~~The progress-report PDF remains in public git history (`2678896`)~~ | **Rewritten locally 2026-12-14** (owner-approved `git filter-repo`); public until the owner force-pushes | ROLLBACK.md, TEST_CHECKLIST DR.9 |
 
 | Gap | Status | Detail |
 |---|---|---|
