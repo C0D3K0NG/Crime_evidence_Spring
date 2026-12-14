@@ -35,6 +35,10 @@ management:
       roles: ADMIN
 
 blockevidence:
+  # Deployment guard (RealLedgerGuard, docs/DEPLOYMENT_DESIGN.md 2.4): true ONLY on the public deployment
+  # (docker-compose.prod.yml sets it). Then startup fails unless real Fabric is fully configured, CORS is https,
+  # the seed password is strong and DB_PASSWORD is set. false (default) changes nothing about startup.
+  require-real-ledger: ${BLOCKEVIDENCE_REQUIRE_REAL_LEDGER:false}
   jwt:
     # No default: empty binds to "" and fails @NotBlank in JwtProperties, so startup aborts.
     secret: ${BLOCKEVIDENCE_JWT_SECRET:}

@@ -950,3 +950,19 @@ terminal's scrollback is lost the moment that terminal closes, with no way to te
 gives the same effective protection (only the operator account can read it) while surviving between
 sessions, which is the actual problem being solved. `scripts/fabric/enroll_users.sh` usage should read
 this file rather than expect the secret to be re-typed each time.
+
+## D-086 — Deployment guard is an environment-prepared listener, gated entirely by one flag (2026-12-14)
+
+`RealLedgerGuard` (DEPLOYMENT_READINESS D-05/S-05/S-12/N-04, owner answer Q7) is an
+`ApplicationListener<ApplicationEnvironmentPreparedEvent>` registered in `META-INF/spring.factories`, not a
+`@Component` and not the `@Profile("memory-ledger")` runner DEPLOYMENT_DESIGN §2.4 sketched. Rejected the bean:
+it runs only after the datasource/Flyway/Fabric beans start creating, so a misconfigured deploy would fail on
+whichever bean broke first (a DB auth error, a 503 later) instead of the guard's list. Rejected the
+memory-ledger-only runner: it can't catch the other half of the ask ("Fabric profile, but no identity
+configured"). Every check (memory-ledger active, `dev` missing, each Fabric path unset/missing/unreadable or not
+the one-file MSP layout `FabricLedgerService` expects, a non-https or wildcard CORS origin, a seed password under
+16 characters, DB_PASSWORD missing) runs ONLY when `BLOCKEVIDENCE_REQUIRE_REAL_LEDGER=true`; with it off the
+listener returns immediately, so local dev, memory-ledger and every test start exactly as before. All problems
+are collected and reported together, each naming the variable or path, never a secret's value. The `dev` profile
+check was added beyond the Q7 list: without it no user can exist (A4 unbuilt), and the seed-password check would
+otherwise report a confusing "not set".

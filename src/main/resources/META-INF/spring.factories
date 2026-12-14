@@ -1,0 +1,4 @@
+# Deployment guard (docs/DEPLOYMENT_READINESS.md D-05): must run on the environment-prepared event, before any
+# bean exists, so it cannot be a @Component. A no-op unless BLOCKEVIDENCE_REQUIRE_REAL_LEDGER=true.
+org.springframework.context.ApplicationListener=\
+com.blockevidence.backend.config.RealLedgerGuard
