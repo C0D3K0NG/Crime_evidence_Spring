@@ -12,7 +12,7 @@
 #   4 network.sh down: Fabric containers, ledger volumes, crypto, CA databases and chaincode images are deleted
 #   5 the backend's copies of the old identities and the old registrar secret are deleted
 #   6 deploy/fabric-up.sh builds the new network, seeds the users and enrolls them
-# Kept: /opt/blockevidence/.env (same secrets, same seed password, same DuckDNS name), the installed software.
+# Kept: /opt/blockevidence/.env (same secrets, same seed password, same public name and Cloudflare token), the installed software.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 require_root

@@ -241,8 +241,8 @@ Fabric bootstrap only, no backend/frontend yet) before committing to the rest - 
 | Provider | **AWS EC2, region ap-south-1 (Mumbai)**, the owner's existing account on the credit-based Free plan (ends 9 June 2027; back everything up and download it before then). Replaces Azure, which `DEPLOYMENT_READINESS.md` assumed | D-090 |
 | DEPLOY-Q7 size | **m7i-flex.large** (2 vCPU, 8 GiB, free-tier eligible), Ubuntu 22.04 LTS x86_64, 30 GiB gp3; t3.large (same size, not eligible) only as a capacity fallback | D-090, D-096, `deploy/README.md` 1.3 |
 | Running pattern | Stopped when not in use; a new public IP on every start; **no Elastic IP** (costs credits while stopped) | D-090 |
-| DEPLOY-Q8 domain | **Free DuckDNS subdomain**, updated on every boot from IMDSv2 (`deploy/duckdns-update.sh`) | D-090 |
-| DEPLOY-Q3 proxy | **Caddy**, automatic Let's Encrypt on the DuckDNS name | D-091 |
+| DEPLOY-Q8 domain | **`blockevidence.me`** (Namecheap, Student Pack, 1 year), DNS on **Cloudflare**: one A record, DNS only, TTL 60, updated on every boot from IMDSv2 (`deploy/dns-update.sh`). Replaces the first choice, a DuckDNS subdomain | D-090, D-099 |
+| DEPLOY-Q3 proxy | **Caddy**, automatic Let's Encrypt for `blockevidence.me` | D-091, D-099 |
 | DEPLOY-Q4 proxy placement | **A service in `docker-compose.prod.yml`**, fixed 172.30.0.10 on `edge` | D-091 |
 | DEPLOY-Q2 durable identities | `.env`, registrar secret, wallet, Fabric material under **`/opt/blockevidence`**, root-owned, minimal permissions | D-095 |
 | DEPLOY-Q5 guard | Built: `BLOCKEVIDENCE_REQUIRE_REAL_LEDGER` (RealLedgerGuard) | D-086 |

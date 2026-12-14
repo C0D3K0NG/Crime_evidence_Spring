@@ -1002,7 +1002,7 @@ anywhere) and rewrites in one pass. Kept its default of updating abbreviated has
 repo had an old `already_ran` marker (2026-09-23); answered "no" to continuing that run, because its commit map
 describes a history that is gone. Backups (bundle + mirror) are in ROLLBACK.md.
 
-## D-090 — Deployment target: AWS EC2 in ap-south-1, DuckDNS, no Elastic IP (owner decision, 2026-12-14)
+## D-090 — Deployment target: AWS EC2 in ap-south-1, DuckDNS, no Elastic IP (owner decision, 2026-12-14; DNS part superseded by D-099)
 
 The owner chose AWS EC2 (ap-south-1, the existing account on the credit-based Free plan, which ends 9 June 2027) over the
 Azure VM the readiness audit assumed: t3.large (2 vCPU, 8 GiB), Ubuntu 22.04 LTS x86_64, a 30 GiB gp3 root volume,
@@ -1095,4 +1095,24 @@ But only the production origin `https://<project>.vercel.app` goes into `BLOCKEV
 DEPLOY-Q6. Preview URLs therefore build but cannot call the API, which is stated in the runbook rather than worked around
 with an origin pattern. The guard (D-086) only accepts exact https origins anyway. Verified locally: `next build` with
 `NEXT_PUBLIC_API_URL=https://example-name.duckdns.org` exits 0 and the URL is inlined into the client bundle.
+
+## D-099 — Own domain blockevidence.me with Cloudflare DNS replaces DuckDNS (owner decision, 2026-12-14; supersedes D-090's DNS part)
+
+The owner registered `blockevidence.me` (Namecheap, GitHub Student Pack, 1 year) and moved its nameservers to Cloudflare
+(free plan). `deploy/duckdns-update.sh` became `deploy/dns-update.sh`. On every boot it reads the public IPv4 from
+IMDSv2 and keeps exactly one `A` record for `BLOCKEVIDENCE_PUBLIC_HOST` through the Cloudflare v4 API: `proxied=false`,
+TTL 60. Proxying (orange cloud) was rejected, because Caddy must terminate TLS and pass Let's Encrypt's HTTP-01 check
+itself, and RemoteIpValve plus the A6 audit log need the visitor's IP rather than Cloudflare's. TTL 60 keeps the
+change visible within a minute of each start. The rejected alternative, Cloudflare's "auto" TTL (300 s), would leave the
+previous boot's address cached for minutes.
+
+Credentials are `CLOUDFLARE_API_TOKEN` (scoped to Zone → DNS → Edit on this one zone, expiring Dec 2027) and
+`CLOUDFLARE_ZONE_ID`, both in `/opt/blockevidence/.env`. `vm-setup.sh` prompts for them; the token is read with
+`read -s`, so it is neither echoed nor kept in shell history. It reaches curl only through `-K -` on stdin. The DuckDNS
+domain-wide account token, which controlled every subdomain of the account, is gone. The script never deletes records:
+two or more A records are refused for the operator to resolve, and an AAAA record is warned about (no IPv6 on the
+instance; Let's Encrypt prefers IPv6). The zone's own status endpoint is not used, because a DNS-only token cannot
+read it. The `--wait-dns` check instead asks 1.1.1.1 for the delegation (`ns.cloudflare.com`) and waits for 1.1.1.1
+and 8.8.8.8 to answer the new IP. No new dependency: curl, jq and dig were already installed by vm-setup.sh.
+Not handled, and recorded: the domain's paid renewal in about Dec 2027 (runbook section 9).
 

@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (f) — DNS switched from DuckDNS to blockevidence.me on Cloudflare (D-099)
+- **Did:** `deploy/dns-update.sh` (Cloudflare API, A record, DNS only, TTL 60, IMDSv2) replaces duckdns-update.sh; vm-setup/boot/unit/.env.example/runbook/checklists updated; EC2-L.18/19 pass (10 fake-API cases, shellcheck, unit, Caddy).
+- **Left:** owner pushes, then runs the runbook on EC2 (R1-R6 = Fabric checkpoint) with the real token and Zone ID; R3 proves the real API call.
+- **Broken:** nothing known; the real Cloudflare token/zone and the LE certificate for blockevidence.me are untested until EC2.
+- **Watch out for:** token expires Dec 2027 and the domain's (paid) renewal is due ~Dec 2027; exactly one A record for the apex, no AAAA; DuckDNS mentions left in the docs are history, marked superseded.
+
 ## 2026-12-14 (e) — EC2 kit Phase C: KNOWN_GAPS F, tickable EC2 checklist, cost note
 - **Did:** KNOWN_GAPS section F (EC2-unverified items, each linked to its closing check); TEST_CHECKLIST "EC2 — run on the instance" (R1-R13, V1-V13); runbook section 9 (costs, Free plan end 9 June 2027).
 - **Left:** the owner runs `git push -u origin main`, then the runbook on EC2, ticking R/V rows with pasted output; close KNOWN_GAPS F rows as they pass.

@@ -54,7 +54,7 @@ services:
     logging: *rotated-logs
     mem_limit: 256m
     environment:
-      BLOCKEVIDENCE_PUBLIC_HOST: ${BLOCKEVIDENCE_PUBLIC_HOST:?set BLOCKEVIDENCE_PUBLIC_HOST (e.g. blockevidence.duckdns.org) in .env}
+      BLOCKEVIDENCE_PUBLIC_HOST: ${BLOCKEVIDENCE_PUBLIC_HOST:?set BLOCKEVIDENCE_PUBLIC_HOST (blockevidence.me) in .env}
     ports:
       - "0.0.0.0:80:80"
       - "0.0.0.0:443:443"

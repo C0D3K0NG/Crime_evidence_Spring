@@ -15,7 +15,7 @@ ROLLBACK.md (tag `pre-ec2-deploy`); flow in FLOW.md section 0b; evidence in TEST
 | `deploy/vm-setup.sh` | Docker + Compose, daemon.json (127.0.0.1 default bind, log rotation), 4 GiB swap, Go, Fabric, `/opt/blockevidence`, generated `.env` |
 | `deploy/fabric-up.sh` | first-time network, channel, chaincode, registrar, backend material, stack, enrollment, health; refuses if anything exists |
 | `deploy/fabric-restart.sh` | `docker start` in order + channel/orderer/chaincode checks; never creates |
-| `deploy/duckdns-update.sh` | IMDSv2 -> DuckDNS (token via curl stdin) -> optional DNS wait |
+| `deploy/dns-update.sh` (was `duckdns-update.sh` until D-099) | IMDSv2 -> Cloudflare A record for blockevidence.me, DNS only, TTL 60 (token via curl stdin) -> optional DNS wait |
 | `deploy/boot.sh`, `deploy/stop-all.sh`, `deploy/blockevidence.service` | boot sequence and ordered shutdown under systemd |
 | `deploy/health-check.sh` | ADMIN health (ledger/wallet/eventSync), optional public URL + certificate |
 | `deploy/smoke-ledger-write.sh` | the checkpoint write: case, evidence, verify, signer via qscc |
@@ -149,4 +149,31 @@ CORS preflight 200/403).
   source of truth), the warning that 24/7 running can use up the credits and close the account early, and a 9 June 2027
   checklist (full backup downloaded, keep the key, token and results, then upgrade or close, and clean up only the
   `Project=BlockEvidence` resources).
+
+## DNS switch: DuckDNS -> blockevidence.me on Cloudflare (D-099, 2026-12-14)
+
+The owner registered `blockevidence.me` and moved it to Cloudflare. Rollback was written first (ROLLBACK.md, tag
+`pre-cloudflare-dns`).
+
+**Changed:**
+- `duckdns-update.sh` was renamed to `dns-update.sh` (Cloudflare v4 API).
+- `vm-setup.sh` sets `BLOCKEVIDENCE_PUBLIC_HOST=blockevidence.me` and prompts for the Zone ID, plus the token
+  through hidden input.
+- `boot.sh` step 1, the unit's description, comments, `.env.example`, the compose error message.
+- The runbook (step 2 rewritten, every `<name>.duckdns.org` replaced by `blockevidence.me`, new troubleshooting for
+  an expired token and a proxied record, domain renewal in the cost table), and the run-on-EC2 checklist R3.
+
+**Kept as written, on purpose:** earlier DuckDNS mentions in DECISIONS D-090..D-098, TEST_CHECKLIST EC2-L.1-17 and
+HANDOVER entries, and the history sections above. They record what was decided and run at the time.
+
+**Verified:**
+- EC2-L.18: 10 cases against fake IMDS/Cloudflare.
+- EC2-L.19: static checks.
+- The real delegation of `blockevidence.me` to Cloudflare, seen at 1.1.1.1 and 8.8.8.8.
+
+**One bug found by running:** `dig` missing made the delegation check report "nothing". The script now says dig is
+missing instead of misreporting DNS.
+
+**Not verified until EC2:** the real token and zone ID against the real API (R3), and the Let's Encrypt certificate
+for blockevidence.me (R8).
 

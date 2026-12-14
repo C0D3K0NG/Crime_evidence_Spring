@@ -2,12 +2,12 @@
 #   sudo cp deploy/blockevidence.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable blockevidence
 #
-# Every boot: deploy/boot.sh (DuckDNS -> wait for DNS -> fabric-restart.sh -> compose up -d -> health check).
+# Every boot: deploy/boot.sh (Cloudflare DNS record -> wait for DNS -> fabric-restart.sh -> compose up -d -> health check).
 # Every shutdown (including "Stop instance" in the console): deploy/stop-all.sh (backend first, then Fabric).
 # Logs: journalctl -u blockevidence -b
 # /opt/blockevidence/repo is a symlink to the clone, made by vm-setup.sh, so this file never names the clone's path.
 [Unit]
-Description=BlockEvidence: DuckDNS, Hyperledger Fabric, backend stack and Caddy
+Description=BlockEvidence: DNS update, Hyperledger Fabric, backend stack and Caddy
 Documentation=file:///opt/blockevidence/repo/deploy/README.md
 Requires=docker.service
 After=docker.service network-online.target

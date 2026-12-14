@@ -13,15 +13,18 @@ marked [MODIFYING]. Phase 3 has not been started.
 
 Package prefix `com.blockevidence.backend` is omitted. Feature IDs refer to `docs/FEATURE_LIST.md`.
 
-**2026-12-14 (EC2 deployment kit):** added section 0b, the VM's boot, shutdown and operator paths (`deploy/`). No
+**2026-12-14 (EC2 deployment kit; DNS switched to Cloudflare/blockevidence.me, D-099):** added section 0b, the VM's boot, shutdown and operator paths (`deploy/`). No
 application call path changed. **[MODIFYING]** section 0b until the kit has run on EC2.
 
 ## 0b. The EC2 VM: boot, shutdown and operator paths (deploy/, added 2026-12-14) [MODIFYING]
 
 ```
 instance start ─ systemd ─ blockevidence.service (Type=oneshot, no Restart=) ─ ExecStart: deploy/boot.sh
- ├─ 1 duckdns-update.sh --wait-dns : IMDSv2 token -> public-ipv4 -> DuckDNS update (token via curl stdin)
- │                                    -> poll DuckDNS's NS until it answers the new IP (timeout = warning)
+ ├─ 1 dns-update.sh --wait-dns     : IMDSv2 token -> public-ipv4 -> Cloudflare API (token via curl stdin):
+ │                                    GET A + AAAA for the host -> 0 records: POST / 1: PUT if ip/proxied/ttl differ /
+ │                                    2+: FAIL (never deletes) -> check the result is ip, proxied=false
+ │                                    -> 1.1.1.1 NS = ns.cloudflare.com? -> wait for 1.1.1.1 + 8.8.8.8 to answer the
+ │                                    new IP (timeouts = warnings)
  ├─ 2 fabric-restart.sh            : all 6 containers + 3 ledger volumes must exist, else FAIL (never creates)
  │                                    docker start CAs -> /cainfo answers -> orderer -> peers
  │                                    -> peer channel getinfo (peer) + fetch config (orderer) + querycommitted
@@ -29,7 +32,7 @@ instance start ─ systemd ─ blockevidence.service (Type=oneshot, no Restart=)
  │      postgres, ipfs, backend (startup guard, section 0) on default+fabric_test+edge, caddy 172.30.0.10 on edge
  └─ 4 health-check.sh --wait 300 --restart-backend-once --public
         container HEALTHCHECK -> ADMIN login (seed password via stdin) -> /actuator/health: ledger, wallet,
-        eventSync UP (else ONE backend restart) -> https://<name>.duckdns.org/actuator/health through Caddy
+        eventSync UP (else ONE backend restart) -> https://blockevidence.me/actuator/health through Caddy
  a failed step is recorded, the next steps still run; boot.sh exits 1 at the end -> unit "failed" (no retry loop)
 
 instance stop ─ systemd ─ ExecStop: deploy/stop-all.sh
@@ -46,7 +49,7 @@ operator (sudo, over SSH): vm-setup.sh (once) -> fabric-up.sh (once: network.sh 
 ```
 ```
 browser ─ https://<project>.vercel.app (static Next.js, NEXT_PUBLIC_API_URL inlined at build) ─ JS calls
-          https://<name>.duckdns.org/api/... directly: CORS preflight (OPTIONS) -> SecurityConfig CorsConfiguration
+          https://blockevidence.me/api/... directly: CORS preflight (OPTIONS) -> SecurityConfig CorsConfiguration
           allows exactly BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS (else 403) -> the request path above; tokens live in the
           tab's sessionStorage (no cookies, so no SameSite/third-party-cookie issue across the two sites)
 ```

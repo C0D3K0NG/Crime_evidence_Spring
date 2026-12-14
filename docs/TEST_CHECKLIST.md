@@ -2915,7 +2915,7 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 |---|---|---|
 | EC2-L.1 | shellcheck (style level, `-x`) on all 13 scripts; `bash -n` on each | PASS: exit 0, no findings (after fixes below) |
 | EC2-L.2 | `vm-setup.sh` on ubuntu:22.04, run twice | PASS (output below) |
-| EC2-L.3 | `duckdns-update.sh` against a fake IMDSv2 + fake DuckDNS | PASS: OK path, KO path, token never printed |
+| EC2-L.3 | `duckdns-update.sh` against a fake IMDSv2 + fake DuckDNS (**superseded**: the script was replaced by `dns-update.sh`, D-099; see EC2-L.18) | PASS: OK path, KO path, token never printed |
 | EC2-L.4 | `fabric-up.sh` refuses an existing network | PASS: 13 leftovers listed, exit 1 |
 | EC2-L.5 | `reset-all.sh` with a wrong confirmation | PASS: exit 1, 10 containers still running |
 | EC2-L.6 | `health-check.sh` | PASS: ledger, wallet, eventSync UP |
@@ -2929,6 +2929,8 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.14 | `systemd-analyze verify` on the unit; `caddy validate` on the Caddyfile | PASS |
 | EC2-L.15 | Compose: base file unchanged; overlay renders; missing `BLOCKEVIDENCE_PUBLIC_HOST` named | PASS |
 | EC2-L.16 | Phase B: the frontend builds as Vercel will build it (`frontend/`, `next build`, an https API URL) | PASS: exit 0, URL inlined into the client bundle |
+| EC2-L.18 | `dns-update.sh` (Cloudflare, D-099) against fake IMDSv2 + fake Cloudflare v4 API, in ubuntu:22.04 with dig | PASS: 10/10 cases, token never printed |
+| EC2-L.19 | after the Cloudflare switch: shellcheck (13 scripts), `bash -n`, `systemd-analyze verify`, `caddy validate`, compose render, no DuckDNS left in code | PASS |
 | EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
@@ -2995,6 +2997,29 @@ EC2-L.17 (PowerShell; base http://127.0.0.1:8080; same Invoke-RestMethod/curl.ex
          preflight, configured origin:  HTTP/1.1 200 / Access-Control-Allow-Origin: https://frontend.example
          preflight, https://evil.example: HTTP/1.1 403 / Invalid CORS request
          not run here: the Get-Credential prompt itself (interactive), and V1-V11 in a browser (need the live URLs)
+EC2-L.18 (2026-12-14; docker ubuntu:22.04 + jq curl dnsutils python3; random fake token + zone per run; real public DNS for T10)
+         T1  no record          exit=0  GET A, GET AAAA, POST -> records: [('blockevidence.me','A','203.0.113.9',False,60)]
+         T2  run again          exit=0  "already correct"; calls: GET A, GET AAAA only (no write)
+         T3  stale 198.51.100.1, proxied, ttl 1  exit=0  PUT abc -> ('blockevidence.me','A','203.0.113.9',False,60)
+         T4  two A records      exit=1  FAILED ... 2 A records exist for blockevidence.me; delete all but one ... never deletes
+                                        records afterwards unchanged; calls: GET A only
+         T5  AAAA present       exit=0  WARNING: an AAAA (IPv6) record exists ... ; A created, AAAA untouched
+         T6  wrong token        exit=1  FAILED ... Cloudflare refused the token (9109 Invalid access token). ... needs Zone -> DNS -> Edit
+         T7  wrong zone id      exit=1  FAILED ... Cloudflare does not know zone be43ef... (7003 Could not route ...). Check CLOUDFLARE_ZONE_ID
+         T8  malformed zone id  exit=1  FAILED at stage "configuration ...": CLOUDFLARE_ZONE_ID is not 32 hex characters ...
+         T9  malformed token    exit=1  FAILED at stage "configuration ...": ... does not look like a Cloudflare API token (value not shown ...)
+         T10 --wait-dns         exit=0  delegation check passed (no delegation warning: 1.1.1.1 returns *.ns.cloudflare.com);
+                                        WARNING: public resolvers do not answer 203.0.113.9 ... (expected: the IP is fake)
+         unauthenticated calls seen by the fake API in T1-T5: 0;  real token found in any output: 0
+         first run of T10 in WSL printed "it shows: nothing" because WSL has no dig -> the script now says "dig is not
+         installed" and skips the DNS checks instead of reporting DNS as not ready
+         public delegation checked separately from Windows: nslookup -type=NS blockevidence.me 1.1.1.1 / 8.8.8.8 ->
+         cheryl.ns.cloudflare.com, zeus.ns.cloudflare.com (both)
+EC2-L.19 shellcheck -x -S style on 13 scripts (repo mounted): exit 0; bash -n: no errors; systemd-analyze verify: exit 0;
+         caddy:2.11.9 with BLOCKEVIDENCE_PUBLIC_HOST=blockevidence.me: "Valid configuration";
+         compose render: caddy env {'BLOCKEVIDENCE_PUBLIC_HOST': 'blockevidence.me'}; without it: "set BLOCKEVIDENCE_PUBLIC_HOST
+         (blockevidence.me) in .env"; git grep -i duckdns over deploy/*.sh, Caddyfile, unit, docker-compose.prod.yml,
+         .env.example: no match; app code, docker-compose.yml, scripts/, chaincode/, frontend/ unchanged since pre-cloudflare-dns
 Fixes made because of these runs:
 - EC2-L.8: crypto archive.
 - MANIFEST `repo_commit: unknown`: root git in a user-owned clone, which the VM will also have; fixed with
@@ -3023,8 +3048,10 @@ resolved with the date.
 - [ ] **R2 vm-setup:** `$ sudo deploy/vm-setup.sh` exits 0; a second run says "already…/kept" everywhere.
       Pass when: `$ free -h` shows `Swap: 4.0Gi`; `$ sudo cat /etc/docker/daemon.json` shows `"ip": "127.0.0.1"`;
       `$ sudo stat -c '%a %U' /opt/blockevidence/.env` prints `600 root`.
-- [ ] **R3 DuckDNS:** `$ sudo deploy/duckdns-update.sh --wait-dns` prints `DuckDNS answered OK` and
-      `<name>.duckdns.org resolves to <ip>`; that ip = `$ curl -s https://checkip.amazonaws.com`.
+- [ ] **R3 DNS (Cloudflare):** `$ sudo deploy/dns-update.sh --wait-dns` prints `Cloudflare record OK: blockevidence.me
+      A <ip> (DNS only, TTL 60)`, `blockevidence.me is delegated to Cloudflare`, and `blockevidence.me resolves to <ip>`;
+      that ip = `$ curl -s https://checkip.amazonaws.com`. In the Cloudflare dashboard the record shows a grey cloud
+      (DNS only). A second run prints `already correct`.
 - [ ] **R4 fabric-up:** `$ sudo deploy/fabric-up.sh` ends with `=== FABRIC UP`; stage 8/8 prints ledger, wallet,
       eventSync `UP`. Paste stages 1-8 (the `===` lines) and the total time.
 - [ ] **R5 checkpoint write:** `$ sudo deploy/smoke-ledger-write.sh` ends `CHECKPOINT WRITE PASSED`, with
@@ -3038,8 +3065,8 @@ resolved with the date.
 - [ ] **R7 exposure:** only 22/80/443 are reachable from outside.
       `$ sudo ss -ltnH | awk '{print $4}' | sort -u`: everything except `:22`, `:80`, `:443` is on `127.0.0.1` / `[::1]`
       / `127.0.0.53` / `127.0.0.54` (the system resolver).
-      `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection <name>.duckdns.org -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`
-      prints `False` for every port; `PS> (Test-NetConnection <name>.duckdns.org -Port 443).TcpTestSucceeded` prints `True`.
+      `PS> 7050,7051,7054,9051,5001,5433,8080 | % { "$_ " + (Test-NetConnection blockevidence.me -Port $_ -WarningAction SilentlyContinue).TcpTestSucceeded }`
+      prints `False` for every port; `PS> (Test-NetConnection blockevidence.me -Port 443).TcpTestSucceeded` prints `True`.
 - [ ] **R8 service + certificate:** `$ sudo systemctl enable --now blockevidence` (after copying the unit), then
       `$ systemctl is-active blockevidence` prints `active`, and `$ sudo deploy/health-check.sh --public` exits 0 with
       `issuer=... Let's Encrypt` and a `notAfter` about 90 days out. A browser shows a valid padlock.
@@ -3047,7 +3074,7 @@ resolved with the date.
       `$ sudo docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'`. Paste both. Pass when "available"
       is above ~1.5 GiB and swap used is below ~0.5 GiB. Repeat once during V4 (an upload) and note the peak.
 - [ ] **R10 stop/start cycle:** Stop the instance in the console, wait until *Stopped*, Start it. Note the old and new
-      public IP. Within 5 minutes of *Running*: `https://<name>.duckdns.org/actuator/health` is UP in the browser,
+      public IP. Within 5 minutes of *Running*: `https://blockevidence.me/actuator/health` is UP in the browser,
       `$ journalctl -u blockevidence -b --no-pager | grep -E "===|FAILED|everything is up"` shows all 4 steps ok and
       `everything is up`, and the ledger height is unchanged (the `fabric-restart` line in the journal).
 
@@ -3057,7 +3084,7 @@ resolved with the date.
       `Access-Control-Allow-Origin: https://<project>.vercel.app`, and the same request with
       `-H "Origin: https://example.com"` gives `403`.
 - [ ] **V1** landing page over https, no console errors
-- [ ] **V2** login goes to `https://<name>.duckdns.org/api/auth/login` → 200
+- [ ] **V2** login goes to `https://blockevidence.me/api/auth/login` → 200
 - [ ] **V3** case created (case number: ______)
 - [ ] **V4** evidence registered (id: EV-______)
 - [ ] **V5** Verify Integrity → VERIFIED

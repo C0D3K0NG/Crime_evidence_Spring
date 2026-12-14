@@ -6,7 +6,7 @@
 #                                               backend and Fabric for a minute or two, then starts them again)
 #
 # Always contains:
-#   identities.tar.gz  from /opt/blockevidence: .env (EVERY secret, incl. the F2/F3 master key and the DuckDNS
+#   identities.tar.gz  from /opt/blockevidence: .env (EVERY secret, incl. the F2/F3 master key and the Cloudflare API
 #                      token), secrets/ (be-registrar), fabric/ (wallet, service identity, TLS CA)
 #   fabric-crypto.tar.gz  from fabric-samples/test-network: organizations/ (all crypto + the three CA databases)
 #                      and channel-artifacts/
@@ -115,5 +115,5 @@ info "contents: $(tar -tf "$out" | grep -v '^\./$' | tr '\n' ' ')"
 stage "copy it to your laptop NOW (Windows PowerShell, from the folder holding your key)"
 host=$(env_get BLOCKEVIDENCE_PUBLIC_HOST)
 info "scp -i .\\blockevidence-ec2.pem ${BE_ADMIN_USER}@${host}:$out ."
-info "It contains every secret of this deployment (master key, DuckDNS token, CA keys): keep it private."
+info "It contains every secret of this deployment (master key, Cloudflare API token, CA keys): keep it private."
 info "Backups on this VM: $(find "$BE_BACKUP_DIR" -name 'blockevidence-*.tar' | wc -l) file(s), $(du -sh "$BE_BACKUP_DIR" | cut -f1); disk: $(df -h / | awk 'NR==2{print $4 " free of " $2}')"

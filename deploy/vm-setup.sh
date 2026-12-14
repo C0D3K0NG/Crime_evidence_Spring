@@ -8,8 +8,9 @@
 # never copied from a laptop). Idempotent: re-running it skips whatever is already in place and never overwrites a
 # value already in the .env. It does not start Fabric or the application (that is deploy/fabric-up.sh).
 #
-# Asks for the DuckDNS subdomain and token the first time (the token is read without echo and never printed). For a
-# non-interactive run, export DUCKDNS_SUBDOMAIN and DUCKDNS_TOKEN instead.
+# Asks for the Cloudflare Zone ID and API token the first time (the token is read without echo and never printed);
+# BLOCKEVIDENCE_PUBLIC_HOST defaults to blockevidence.me (D-099). For a non-interactive run, export CLOUDFLARE_ZONE_ID
+# and CLOUDFLARE_API_TOKEN instead. Keys already in the .env (for example written by hand with nano) are kept.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 require_root
@@ -28,7 +29,7 @@ info "Ubuntu ${VERSION_ID:-?} x86_64, admin user $BE_ADMIN_USER, repo $REPO_DIR"
 stage "base packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-# jq: JSON in these scripts and network.sh's anchor-peer step; dnsutils: dig for the DuckDNS wait; python3 decodes the
+# jq: JSON in these scripts and network.sh's anchor-peer step; dnsutils: dig for the DNS wait; python3 decodes the
 # signer certificate in smoke-ledger-write.sh (present on the Ubuntu server image already).
 apt-get install -y -q ca-certificates curl gnupg jq git dnsutils openssl tar gzip python3 >/dev/null
 info "ok"
@@ -194,19 +195,28 @@ env_add BLOCKEVIDENCE_DEV_SEED_PASSWORD "$(openssl rand -base64 18)" \
 env_add FABRIC_HOST_DIR "$BE_FABRIC_DIR" "Fabric material mounted read-only into the backend (tls/, service/, wallet/)"
 
 if ! env_has BLOCKEVIDENCE_PUBLIC_HOST; then
-  sub=${DUCKDNS_SUBDOMAIN:-}
-  if [ -z "$sub" ] && [ -t 0 ]; then read -r -p "DuckDNS subdomain (the part before .duckdns.org): " sub; fi
-  sub=${sub%.duckdns.org}
-  [[ $sub =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "DuckDNS subdomain '$sub' is not valid (lowercase letters, digits, hyphens); export DUCKDNS_SUBDOMAIN for a non-interactive run"
-  env_add BLOCKEVIDENCE_PUBLIC_HOST "$sub.duckdns.org" "Public name of this VM; Caddy gets its Let's Encrypt certificate for it, duckdns-update.sh keeps it pointed here"
+  # The domain is fixed for this project (D-099); the variable only exists so a test or a future domain needs no edit.
+  pub=${BLOCKEVIDENCE_PUBLIC_HOST:-blockevidence.me}
+  [[ $pub =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "BLOCKEVIDENCE_PUBLIC_HOST='$pub' is not a lowercase DNS name"
+  env_add BLOCKEVIDENCE_PUBLIC_HOST "$pub" "Public name of this VM; Caddy gets its Let's Encrypt certificate for it, dns-update.sh keeps its Cloudflare A record pointed here"
 fi
 host=$(env_get BLOCKEVIDENCE_PUBLIC_HOST)
-if ! env_has DUCKDNS_TOKEN; then
-  tok=${DUCKDNS_TOKEN:-}
-  if [ -z "$tok" ] && [ -t 0 ]; then read -r -s -p "DuckDNS token (input hidden): " tok; echo; fi
-  [[ $tok =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-    die "that does not look like a DuckDNS token (a UUID from duckdns.org); export DUCKDNS_TOKEN for a non-interactive run"
-  env_add DUCKDNS_TOKEN "$tok" "DuckDNS account token - a SECRET: it controls every subdomain of the account"
+if ! env_has CLOUDFLARE_ZONE_ID; then
+  zid=${CLOUDFLARE_ZONE_ID:-}
+  if [ -z "$zid" ] && [ -t 0 ]; then read -r -p "Cloudflare Zone ID of $host (32 hex characters, dashboard -> Overview -> API): " zid; fi
+  zid=$(tr -d '[:space:]' <<<"$zid")
+  [[ $zid =~ ^[0-9a-f]{32}$ ]] || die "that is not a Cloudflare Zone ID (32 hex characters); export CLOUDFLARE_ZONE_ID for a non-interactive run"
+  env_add CLOUDFLARE_ZONE_ID "$zid" "Cloudflare zone of $host (not a secret by itself, but keep it private)"
+  unset zid
+fi
+if ! env_has CLOUDFLARE_API_TOKEN; then
+  tok=${CLOUDFLARE_API_TOKEN:-}
+  # read -s: the token is not echoed and does not end up in the shell history (an exported variable would).
+  if [ -z "$tok" ] && [ -t 0 ]; then read -r -s -p "Cloudflare API token, scoped to Zone DNS Edit (input hidden): " tok; echo; fi
+  tok=$(tr -d '[:space:]' <<<"$tok")
+  [[ $tok =~ ^[A-Za-z0-9_-]{30,}$ ]] ||
+    die "that does not look like a Cloudflare API token (value not shown); export CLOUDFLARE_API_TOKEN for a non-interactive run"
+  env_add CLOUDFLARE_API_TOKEN "$tok" "Cloudflare API token (Zone -> DNS -> Edit, $host only) - a SECRET: it can repoint the domain"
   unset tok
 fi
 # Placeholder until the Vercel URL exists (runbook step 5). It is a valid https origin, so the guard accepts it, and it
@@ -220,4 +230,4 @@ info "Go:       $(go version | awk '{print $3}')"
 info "Fabric:   peer $("$FSAMPLES/bin/peer" version | awk '/Version:/{print $2; exit}'), CA client $("$FSAMPLES/bin/fabric-ca-client" version | awk '/Version:/{print $2; exit}')"
 info "Swap:     $(swapon --show=NAME,SIZE --noheadings 2>/dev/null | tr -s ' ' | tr '\n' ' ' || true)"
 info "Public:   https://$host"
-info "Next:     sudo deploy/duckdns-update.sh   then   sudo deploy/fabric-up.sh   (deploy/README.md step 3)"
+info "Next:     sudo deploy/dns-update.sh --wait-dns   then   sudo deploy/fabric-up.sh   (deploy/README.md step 3)"

@@ -113,8 +113,8 @@ Each row is closed by the R- or V-check named.
 | `fabric-up.sh` end to end on a fresh host (network, channel, chaincode 1.3, registrar, enrollment) | never run from scratch locally (it refuses an existing network; a second Fabric would not fit the local disk) | R4 |
 | The checkpoint write and signer check on EC2 | local only | R5 |
 | systemd boot and shutdown (`blockevidence.service`, `boot.sh`, `stop-all.sh`) on a real stop/start | WSL is not booted by systemd the same way; only `systemd-analyze verify` and a manual run were done | R8, R10 |
-| IMDSv2 and the real DuckDNS update, DNS propagation | tested against fake stand-ins only | R3, R10 |
-| The Let's Encrypt certificate for `<name>.duckdns.org` | locally Caddy used its own internal CA | R8 |
+| IMDSv2 and the real Cloudflare DNS update for `blockevidence.me`, DNS propagation | tested against fake IMDS/Cloudflare stand-ins (EC2-L.18); the real token and zone were never used here | R3, R10 |
+| The Let's Encrypt certificate for `blockevidence.me` | locally Caddy used its own internal CA | R8 |
 | Security group plus Docker's 127.0.0.1 default bind: only 22/80/443 reachable from outside | `daemon.json` was written in a container without systemd; never applied to a real daemon | R7 |
 | Swap file and `vm.swappiness` | skipped inside the test container | R2 |
 | Memory headroom of the whole stack on 8 GiB | measured nowhere; Docker Desktop here has 4 GB | R9 |

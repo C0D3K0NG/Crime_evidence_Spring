@@ -1,5 +1,5 @@
 # deploy/Caddyfile - the only public entry point (ports 80/443). Mounted read-only into the caddy service of
-# docker-compose.prod.yml; BLOCKEVIDENCE_PUBLIC_HOST comes from /opt/blockevidence/.env (e.g. blockevidence.duckdns.org).
+# docker-compose.prod.yml; BLOCKEVIDENCE_PUBLIC_HOST comes from /opt/blockevidence/.env (blockevidence.me).
 #
 # Caddy obtains and renews a Let's Encrypt certificate for that name on its own (HTTP-01 on port 80, which is why the
 # security group opens 80) and redirects http:// to https://. Certificates live on the caddy-data volume, so a

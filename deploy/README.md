@@ -5,14 +5,14 @@ Real Hyperledger Fabric, the Spring Boot backend, Postgres, IPFS (`--offline`) a
 refuses to start if it does (`BLOCKEVIDENCE_REQUIRE_REAL_LEDGER`, RealLedgerGuard).
 
 Every command is meant to be copied and pasted as is. `PS>` marks a command for **Windows PowerShell on your laptop**.
-`$` marks a command for **the EC2 instance**, run over SSH as `ubuntu`. Replace `<name>` with your DuckDNS subdomain
-everywhere, for example `blockevidence`.
+`$` marks a command for **the EC2 instance**, run over SSH as `ubuntu`. The public name is
+**`blockevidence.me`** (registered at Namecheap, DNS hosted by Cloudflare; D-099). `<project>` is your Vercel project name.
 
 | Step | What | Time |
 |---|---|---|
 | 0 | Before you start | 2 min |
 | [1](#1-aws-console-key-pair-security-group-instance-ssh) | AWS console: key pair, security group, instance, SSH from Windows | 15 min |
-| [2](#2-duckdns) | DuckDNS subdomain and token | 5 min |
+| [2](#2-cloudflare-dns-for-blockevidenceme) | Cloudflare DNS: zone active, Zone ID, API token | 5 min |
 | [3](#3-vm-setup-and-the-fabric-checkpoint) | `vm-setup.sh`, then the **FABRIC CHECKPOINT** (Fabric, one real write, backup on your laptop) | 30-40 min |
 | [4](#4-backend-postgres-ipfs-and-caddy-public-https) | Public HTTPS (Caddy), the boot service, ADMIN health check | 10 min |
 | [5](#5-vercel-frontend-and-cors) | Vercel frontend, CORS, and the live smoke test (V1-V13) | 30 min |
@@ -37,7 +37,7 @@ Before every action in the console, check that the selected row says `blockevide
   the Free plan it draws on your credits like everything else. **Fallback only:** if the console shows no m7i-flex.large
   capacity in ap-south-1, t3.large is the same size and works with every script here. Set its *Credit specification*
   to **Standard**, though the Free plan may refuse it, because t3.large is not on the eligible list.
-- You need: an SSH client (built into Windows 10/11 PowerShell), a GitHub account for Vercel, and a DuckDNS account
+- You need: an SSH client (built into Windows 10/11 PowerShell), a GitHub account for Vercel, and the Cloudflare account that hosts `blockevidence.me`
   (step 2).
 
 ### What lives where on the instance
@@ -45,7 +45,7 @@ Before every action in the console, check that the selected row says `blockevide
 | Path | What | Owner / mode |
 |---|---|---|
 | `~/blockevidence` | the git clone (scripts, compose files, Caddyfile, source) | ubuntu |
-| `/opt/blockevidence/.env` | the production environment: **every secret** (DB, JWT, F2/F3 master key, seed password, DuckDNS token) | root, 0600 |
+| `/opt/blockevidence/.env` | the production environment: **every secret** (DB, JWT, F2/F3 master key, seed password, Cloudflare API token) | root, 0600 |
 | `/opt/blockevidence/fabric/` | what the backend mounts read-only: `tls/ca.crt`, `service/` (reads, health, events), `wallet/` (one identity per user, A2) | root:10001, files 0640 |
 | `/opt/blockevidence/secrets/be-registrar-secret` | the A2 registrar's secret (enrollment only; the app never sees it) | root, 0600 |
 | `/opt/blockevidence/fabric-samples/` | pinned fabric-samples, Fabric 2.5.15 / CA 1.5.17 binaries, the network's crypto and CA databases | root |
@@ -120,7 +120,7 @@ EC2 → Instances → **Launch instances**:
 | Network settings → Edit | VPC: default. Subnet: No preference. **Auto-assign public IP: Enable**. Firewall: **Select existing security group** → **blockevidence-sg only** (remove any other group that is pre-selected) |
 | Configure storage | **30 GiB, gp3** (3000 IOPS / 125 MB/s are included in gp3's price), Delete on termination: Yes, Encrypted: Yes (default AWS key) |
 | Advanced details → Credit specification | Not shown for m7i-flex (only T-family types have it). On the t3.large fallback: **Standard**, because "Unlimited" bills extra when the CPU stays busy, which Maven and chaincode builds can cause |
-| Advanced details → Metadata version | **V2 only (token required)**. `duckdns-update.sh` uses IMDSv2 |
+| Advanced details → Metadata version | **V2 only (token required)**. `dns-update.sh` uses IMDSv2 |
 | Advanced details → Metadata response hop limit | **1**: the host can read the metadata, containers cannot |
 | Advanced details → Termination protection | **Enable**: Terminate would delete the disk and the ledger with it |
 
@@ -149,13 +149,13 @@ PS> ssh -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@<Public IPv4 DNS>
 ```
 
 Answer `yes` to the host-key question. From step 2 on, use the stable name instead:
-`ssh -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@<name>.duckdns.org`.
+`ssh -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me`.
 
 Optional, so you can type `ssh blockevidence`: add this to `$HOME\.ssh\config`:
 
 ```
 Host blockevidence
-    HostName <name>.duckdns.org
+    HostName blockevidence.me
     User ubuntu
     IdentityFile ~/.ssh/blockevidence-ec2.pem
 ```
@@ -165,14 +165,33 @@ Host blockevidence
 
 ---
 
-## 2. DuckDNS
+## 2. Cloudflare DNS for blockevidence.me
 
-1. Open <https://www.duckdns.org> and sign in with GitHub or Google.
-2. Under **domains**, type your subdomain (for example `blockevidence`) and click **add domain**. If it is taken,
-   pick another. Leave the IP as DuckDNS fills it in: the instance overwrites it on every boot.
-3. Copy the **token** shown at the top of the page. **It is a secret:** whoever has it can point every subdomain of
-   your account anywhere. You paste it once into `vm-setup.sh`, which stores it in `/opt/blockevidence/.env`
-   (root, 0600) and never prints it. Don't put it in the repo, a chat or a screenshot.
+`blockevidence.me` is registered at Namecheap with its nameservers moved to Cloudflare (`cheryl.ns.cloudflare.com`,
+`zeus.ns.cloudflare.com`). On every boot, `deploy/dns-update.sh` points one **A record** for `blockevidence.me` at the
+instance's current public IP, as **DNS only** (grey cloud) with **TTL 60**. Not proxied: Caddy holds the Let's
+Encrypt certificate itself, and the audit log must see the visitor's real IP.
+
+In the Cloudflare dashboard (<https://dash.cloudflare.com> → `blockevidence.me`):
+
+1. **Zone active.** The Overview page must say **Active**, not *Pending Nameserver Update*. Check from PowerShell:
+   `PS> nslookup -type=NS blockevidence.me 1.1.1.1` must list the two `ns.cloudflare.com` servers. (On 14 Dec 2026
+   1.1.1.1 and 8.8.8.8 already answered both.) Until the zone is active, the record is saved but nobody resolves it, and
+   Let's Encrypt cannot issue the certificate.
+2. **Zone ID.** Overview → right-hand column → *API* → **Zone ID** (32 hex characters). `vm-setup.sh` asks for it.
+3. **API token.** Use the one you already have, scoped to **Zone → DNS → Edit**, **Include → Specific zone →
+   blockevidence.me**, expiring Dec 2027. **It is a secret:** whoever has it can repoint the domain. Paste it only
+   into `vm-setup.sh`'s hidden prompt, or into `/opt/blockevidence/.env` with nano. Never into the repo, a chat or a
+   screenshot. When it expires, create a new one with the same scope and replace the `CLOUDFLARE_API_TOKEN=` line
+   (section 7).
+4. **Records (DNS → Records).** For the name `blockevidence.me` itself (shown as `@` / `blockevidence.me`):
+   - **at most one A record.** Creating it is not needed; the script creates or overwrites it. If Cloudflare imported
+     Namecheap's parking records during setup and there are two or more, delete the extras (the script refuses rather
+     than guess which to keep).
+   - **no AAAA record and no CNAME** for that name. The instance has no IPv6, and Let's Encrypt tries IPv6 first.
+   - If there is a **CAA** record, it must allow `letsencrypt.org`.
+   - Other names (`www`, mail records) do not matter.
+5. SSL/TLS settings in Cloudflare do not apply: they only affect proxied (orange-cloud) records.
 
 ---
 
@@ -187,17 +206,35 @@ $ cd ~/blockevidence
 $ sudo deploy/vm-setup.sh
 ```
 
-`vm-setup.sh` takes about 3-5 minutes. It asks for the DuckDNS subdomain (`<name>`, without `.duckdns.org`) and the
-token (hidden as you type). It installs Docker and the Compose plugin, Go 1.25.0, the Fabric 2.5.15 / CA 1.5.17
+`vm-setup.sh` takes about 3-5 minutes. It asks for the Cloudflare **Zone ID** and the **API token** (hidden as you
+type); `BLOCKEVIDENCE_PUBLIC_HOST` is set to `blockevidence.me` without asking.
+
+*Alternative to the prompts:* write the two Cloudflare values into the file with nano **before** running
+`vm-setup.sh`. It keeps every key that already has a value, generates the rest, and resets the file to root:root 0600:
+
+```bash
+$ sudo install -d -m 700 -o root -g root /opt/blockevidence
+$ sudo install -m 600 -o root -g root /dev/null /opt/blockevidence/.env
+$ sudo nano /opt/blockevidence/.env
+```
+
+Type two lines, without quotes or spaces around `=`:
+- `CLOUDFLARE_ZONE_ID=<32 hex characters>`
+- `CLOUDFLARE_API_TOKEN=<the token>`
+
+Save with **Ctrl+O, Enter**, exit with **Ctrl+X**. Never put secrets on a command line (`export ...`, `echo ... >`):
+they end up in `~/.bash_history`. It installs Docker and the Compose plugin, Go 1.25.0, the Fabric 2.5.15 / CA 1.5.17
 binaries and images (checksum-verified, same bytes as the local proven setup), a 4 GiB swap file, and writes
 `/opt/blockevidence/.env` with freshly generated secrets. It is safe to run again: it skips what is done and never
 changes a value already in the `.env`.
 
 ```bash
-$ sudo deploy/duckdns-update.sh --wait-dns
+$ sudo deploy/dns-update.sh --wait-dns
 ```
 
-Expected: `DuckDNS answered OK`, then `<name>.duckdns.org resolves to <the instance's IP>`.
+Expected: `Cloudflare: create A blockevidence.me -> <ip>` (or `update` / `already correct`), `Cloudflare record OK`,
+`blockevidence.me is delegated to Cloudflare`, then `blockevidence.me resolves to <ip> at 1.1.1.1 8.8.8.8`. A
+`FAILED` names the cause: a refused token, an unknown Zone ID, or duplicate A records (section 7).
 
 ```bash
 $ sudo deploy/fabric-up.sh
@@ -243,7 +280,7 @@ It prints the exact `scp` line. Run it **on your laptop**, from the folder you w
 
 ```powershell
 PS> cd "$HOME\Documents"
-PS> scp -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@<name>.duckdns.org:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
+PS> scp -i "$HOME\.ssh\blockevidence-ec2.pem" ubuntu@blockevidence.me:/home/ubuntu/blockevidence-backups/blockevidence-<timestamp>.tar .
 ```
 
 ### FABRIC CHECKPOINT: do not continue until all of these are true
@@ -274,13 +311,13 @@ $ journalctl -u blockevidence -b --no-pager | tail -40
 
 `systemctl start` runs exactly what every future boot runs (`deploy/boot.sh`):
 
-1. DuckDNS update.
+1. Cloudflare DNS update (`dns-update.sh`).
 2. `fabric-restart.sh`, which finds Fabric already up and only checks it.
 3. `docker compose up -d`, which adds Caddy.
-4. The health check: ADMIN health plus `https://<name>.duckdns.org`.
+4. The health check: ADMIN health plus `https://blockevidence.me`.
 
 Caddy gets its Let's Encrypt certificate on the first request; that takes a few seconds to a minute. The journal ends
-with `everything is up: https://<name>.duckdns.org`.
+with `everything is up: https://blockevidence.me`.
 
 Check it yourself:
 
@@ -294,8 +331,8 @@ $ free -h
 and the last block prints the certificate (`issuer=... Let's Encrypt ...`, `notAfter=...`). Note the memory figures
 from `docker stats` / `free -h`; nobody has measured them on 8 GB yet.
 
-From your laptop, open `https://<name>.duckdns.org/actuator/health` in a browser. It must show `{"status":"UP",...}`
-with a valid padlock. Swagger UI is at `https://<name>.duckdns.org/swagger-ui.html`.
+From your laptop, open `https://blockevidence.me/actuator/health` in a browser. It must show `{"status":"UP",...}`
+with a valid padlock. Swagger UI is at `https://blockevidence.me/swagger-ui.html`.
 
 The seeded users' shared password, which you need for the frontend:
 
@@ -310,14 +347,14 @@ This is the demo-only login model (DEPLOYMENT_READINESS ops notes): all six role
 ## 5. Vercel frontend and CORS
 
 The frontend is a static Next.js site on Vercel. The visitor's browser calls the backend directly at
-`https://<name>.duckdns.org`; Vercel never proxies the API. Two values tie them together, each set on its own side:
+`https://blockevidence.me`; Vercel never proxies the API. Two values tie them together, each set on its own side:
 
 | Where | Variable | Value |
 |---|---|---|
-| Vercel (build time) | `NEXT_PUBLIC_API_URL` | `https://<name>.duckdns.org`, no trailing slash, no path |
+| Vercel (build time) | `NEXT_PUBLIC_API_URL` | `https://blockevidence.me`, no trailing slash, no path |
 | EC2 `/opt/blockevidence/.env` | `BLOCKEVIDENCE_CORS_ALLOWED_ORIGINS` | `https://<project>.vercel.app`, exactly the production domain, no trailing slash |
 
-Do step 4 first: the API must already answer on `https://<name>.duckdns.org`.
+Do step 4 first: the API must already answer on `https://blockevidence.me`.
 
 ### 5.1 Create the Vercel project
 
@@ -332,7 +369,7 @@ Do step 4 first: the API must already answer on `https://<name>.duckdns.org`.
    | Framework Preset | **Next.js** (detected once the root directory is set) |
    | Root Directory | **Edit → `frontend`** → Continue. This is the most important setting: the repo root is the Spring Boot backend |
    | Build and Output Settings | leave every default (`next build`, `.next`, install = `npm install`, which uses `frontend/package-lock.json`) |
-   | Environment Variables | Key `NEXT_PUBLIC_API_URL`, Value `https://<name>.duckdns.org` → **Add** |
+   | Environment Variables | Key `NEXT_PUBLIC_API_URL`, Value `https://blockevidence.me` → **Add** |
 
 4. **Deploy.** The build takes 1-2 minutes. If it fails with `NEXT_PUBLIC_API_URL is not set` or `... is not https`,
    the variable is missing or wrong. That message is a deliberate guard (D-07), not a bug: fix the variable and
@@ -365,7 +402,7 @@ or `*` makes the startup guard refuse to start the backend (section 7 shows how 
 Check that the preflight now admits the site, from PowerShell:
 
 ```powershell
-PS> curl.exe -s -o NUL -D - -X OPTIONS "https://<name>.duckdns.org/api/auth/login" -H "Origin: https://<project>.vercel.app" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
+PS> curl.exe -s -o NUL -D - -X OPTIONS "https://blockevidence.me/api/auth/login" -H "Origin: https://<project>.vercel.app" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
 ```
 
 Expected: `HTTP/1.1 200` with `Access-Control-Allow-Origin: https://<project>.vercel.app`. With any other `Origin`
@@ -394,7 +431,7 @@ Everything below writes to the real ledger. These records are permanent; give th
 | # | Who | Do | Pass when |
 |---|---|---|---|
 | V1 | anyone | Open `https://<project>.vercel.app` | the landing page loads with a padlock; DevTools (F12) → Console has no CORS or mixed-content errors |
-| V2 | prosecutor | Log in | lands on the dashboard; DevTools → Network shows `POST https://<name>.duckdns.org/api/auth/login` → 200 (not `localhost`) |
+| V2 | prosecutor | Log in | lands on the dashboard; DevTools → Network shows `POST https://blockevidence.me/api/auth/login` → 200 (not `localhost`) |
 | V3 | prosecutor | Cases → new case: number e.g. `DEMO-001`, a title, *Lead officer user ID* = the collector's id → **Create** | the case is listed |
 | V4 | collector | Log in → Evidence → new: *Case Number* `DEMO-001`, a type, a description, a small file (image or PDF) → **Register Evidence** | the evidence page opens with an `EV-…` id, version 1 |
 | V5 | collector | On that evidence: **Verify Integrity** | `VERIFIED` (file hash = the ledger's hash) |
@@ -415,7 +452,7 @@ Report it; don't change settings at random.
 **V12 and V13 from PowerShell.** These commands never print the password or the token:
 
 ```powershell
-PS> $base = "https://<name>.duckdns.org"
+PS> $base = "https://blockevidence.me"
 PS> function Get-BeToken($email) {
     $c = Get-Credential -UserName $email -Message "BlockEvidence seed password"
     $b = @{ email = $c.UserName; password = $c.GetNetworkCredential().Password } | ConvertTo-Json
@@ -448,10 +485,10 @@ actually saw. Each row there closes an item of `docs/KNOWN_GAPS.md` section F.
 
 EC2 → Instances → tick **blockevidence**, checking the Name column → **Instance state → Start instance**.
 
-On boot `blockevidence.service` runs by itself: DuckDNS gets the new IP → it waits for DNS → Fabric restarts on its
+On boot `blockevidence.service` runs by itself: Cloudflare's A record gets the new IP → it waits for DNS → Fabric restarts on its
 existing ledger → Postgres, IPFS, backend and Caddy start → the health check runs. **Allow 3-5 minutes**, then:
 
-- Browser: `https://<name>.duckdns.org/actuator/health` shows `UP`.
+- Browser: `https://blockevidence.me/actuator/health` shows `UP`.
 - Or SSH in (`ssh blockevidence`) and run:
 
   ```bash
@@ -469,7 +506,7 @@ disk, and the ledger with it. The shutdown runs `deploy/stop-all.sh` (Caddy and 
 orderer and CAs, then Postgres and IPFS), so no ledger submission is cut off halfway. While the instance is stopped,
 compute is not billed but the 30 GiB disk is.
 
-The next start gets a **new public IP**. The DuckDNS name follows it automatically. If you SSH by IP, take the new one
+The next start gets a **new public IP**. `blockevidence.me` follows it automatically (TTL 60). If you SSH by IP, take the new one
 from the console.
 
 ### Redeploy after you change the code
@@ -499,7 +536,7 @@ the next sequence number. A committed version can never be removed.
 - **Before the final demo, and before the account closes:** `sudo deploy/backup-identities.sh --full`. This also copies
   the ledger, the evidence files and the certificates. It stops the backend and Fabric for 1-2 minutes, then starts
   them again.
-- Every backup holds every secret of the deployment: the master key, the DuckDNS token and the CA keys. Keep the
+- Every backup holds every secret of the deployment: the master key, the Cloudflare API token and the CA keys. Keep the
   laptop copies private. Delete old ones from `~/blockevidence-backups` once they are copied.
 
 ### A clean ledger for the final demo
@@ -546,12 +583,18 @@ $ sudo docker logs --tail 50 orderer.example.com
 
 ```bash
 $ sudo docker logs --tail 80 blockevidence-caddy-1 2>&1 | grep -iE "error|challenge|acme|obtain"
-$ dig +short <name>.duckdns.org
+$ dig +short blockevidence.me
 $ curl -s https://checkip.amazonaws.com
 ```
 
-- **The two IPs differ:** DuckDNS was not updated. Run `sudo deploy/duckdns-update.sh --wait-dns` (a `KO` answer
-  means the token or subdomain in `/opt/blockevidence/.env` is wrong), then `sudo docker restart blockevidence-caddy-1`.
+- **The two IPs differ:** the record was not updated. Run `sudo deploy/dns-update.sh --wait-dns`; its `FAILED` line
+  names the cause (token refused or expired, unknown Zone ID, duplicate A records). Then
+  `sudo docker restart blockevidence-caddy-1`.
+- **The token expired or was revoked:** create a new one (Zone → DNS → Edit, blockevidence.me only), then
+  `sudo nano /opt/blockevidence/.env`, replace the value after `CLOUDFLARE_API_TOKEN=`, save, and rerun
+  `sudo deploy/dns-update.sh --wait-dns`.
+- **`dig` shows a Cloudflare address (104.x / 172.6x):** the record is proxied (orange cloud). Rerunning
+  `dns-update.sh` sets it back to DNS only.
 - **Timeout / connection refused in the challenge:** port 80 is not open to `0.0.0.0/0` in **blockevidence-sg**.
 - **`too many certificates` / `rateLimited`:** Let's Encrypt limits repeated issuance for the same name, and failed
   validations per hour. Caddy keeps its certificates on the `blockevidence_caddy-data` volume, so normal restarts never
@@ -680,7 +723,8 @@ figures are in the console: **Billing and Cost Management → Credits** (what is
 | Public IPv4 address (auto-assigned) | **yes** | no: the address is released on stop, which is why it changes on every start | $0.005 per hour |
 | 30 GiB gp3 root volume | **yes** | **yes**, the whole time, stopped or not | ~$2.70 per month |
 | Data transfer out | the first 100 GB/month are free; demo traffic and backup downloads stay far below | - | ~$0 |
-| DuckDNS, Let's Encrypt, Vercel Hobby | free | free | $0 |
+| Cloudflare DNS (Free plan), Let's Encrypt, Vercel Hobby | free | free | $0 |
+| `blockevidence.me` | registered free for 1 year (GitHub Student Pack): **renewal is due about Dec 2027 and is paid**; if it lapses, the name stops resolving | - | - |
 
 Not used, and kept that way:
 - **No Elastic IP:** an idle one is charged while the instance is stopped.
@@ -701,7 +745,7 @@ Rough budget:
 2. Download the backup with the `scp` line it prints, and check that the size on your laptop matches.
 3. Also keep:
    - `blockevidence-ec2.pem`
-   - your DuckDNS token
+   - the Cloudflare Zone ID (and know where to create a new API token)
    - the final `docs/TEST_CHECKLIST.md` with the EC2 results
    - screenshots or a recording of the demo, if the report needs them
 4. Decide: upgrade the account to a paid plan, or let it close. If it closes, the instance, the disk and the ledger
@@ -718,7 +762,7 @@ Rough budget:
 | Script | Run | Does | Destroys anything? |
 |---|---|---|---|
 | `vm-setup.sh` | once (safe to repeat) | packages, Docker, Go, Fabric binaries/images, swap, `/opt/blockevidence`, `.env` | no |
-| `duckdns-update.sh [--wait-dns]` | every boot (automatic) | points `<name>.duckdns.org` at the current public IP | no |
+| `dns-update.sh [--wait-dns]` | every boot (automatic) | Cloudflare A record `blockevidence.me` → current public IP (DNS only, TTL 60) | no |
 | `fabric-up.sh` | once | new network, channel, chaincode, registrar, users enrolled, backend up | no (refuses if anything exists) |
 | `smoke-ledger-write.sh` | checkpoint, after upgrades | one real write, verified, signer checked | no (adds one permanent test record) |
 | `fabric-restart.sh` | every boot (automatic) | `docker start` of the existing network, then checks it | no |
