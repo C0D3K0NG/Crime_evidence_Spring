@@ -2931,6 +2931,7 @@ swap, systemd on a real boot, IMDS, DuckDNS, Let's Encrypt (Phase C adds these t
 | EC2-L.16 | Phase B: the frontend builds as Vercel will build it (`frontend/`, `next build`, an https API URL) | PASS: exit 0, URL inlined into the client bundle |
 | EC2-L.18 | `dns-update.sh` (Cloudflare, D-099) against fake IMDSv2 + fake Cloudflare v4 API, in ubuntu:22.04 with dig | PASS: 10/10 cases, token never printed |
 | EC2-L.19 | after the Cloudflare switch: shellcheck (13 scripts), `bash -n`, `systemd-analyze verify`, `caddy validate`, compose render, no DuckDNS left in code | PASS |
+| EC2-L.20 | committed file modes: every `deploy/*.sh` is 100755 in HEAD (`git ls-tree HEAD deploy/`), checked on the commit, not the index (docs/bugs/deploy-scripts-not-executable.md) | PASS: 13 x 100755 (after the fix; FAILED before: 13 x 100644 since 0f734b2) |
 | EC2-L.17 | Phase B: runbook 5.2/5.3's laptop commands (V12, V13, CORS preflight) against the local prod-overlay stack, with the login done without the interactive prompt | PASS: health UP, 413, CORS 200/403 |
 
 ```
