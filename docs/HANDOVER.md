@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-14 (m) — DOCS: root README redesign (branch feature/readme-redesign)
+- **Did:** new README.md (banner + lifecycle SVGs committed as supplied, 3 Mermaid diagrams, role matrix from policy.go/Permissions.java, API table from the controllers, tiers, production summary, roadmap); RD.1-3.
+- **Left:** owner pushes the branch, checks RD.4 on github.com, merges the PR.
+- **Broken:** nothing known. Found while reading: `/privacy` says access is checked against "case membership", but reads are any-role (A5 unbuilt); only file decryption is per user. Needs a `fix/` branch.
+- **Watch out for:** README claims are sourced in `docs/features/readme-redesign.md`; update both if roles, endpoints or versions change.
+
 ## 2026-12-14 (k) — FEATURE: Privacy Policy page, footer links, privacy notice (frontend only), D-103
 - **Did:** public `/privacy` (claims sourced from code, `docs/features/privacy-policy.md`), shared SiteHeader/SiteFooter, link on login and dashboard, first-visit notice; tsc/lint/build pass, checked at 390 px and desktop (PP.1-7).
 - **Left:** push; Vercel redeploys; owner runs V14 on the live site.
