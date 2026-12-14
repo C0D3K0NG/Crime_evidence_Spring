@@ -1,5 +1,15 @@
 # Rollback
 
+## Privacy Policy page, footer links and privacy notice (frontend only), written 2026-12-14 BEFORE the change
+
+**Revert target:** local tag `pre-privacy-policy` (= `bf0ea9c`). Frontend-only: new `src/app/privacy/page.tsx`,
+`src/components/site/*` (header, footer, notice), `src/lib/site.ts`; edits to `app/layout.tsx` (mounts the notice),
+`app/page.tsx` (nav + footer moved into the shared components), `app/login/page.tsx` (link), the dashboard layout
+(footer). No backend file, no dependency, no API call path changes. Undo: `git revert` the feature commits (or
+`git checkout pre-privacy-policy -- frontend/src`), push; Vercel redeploys main.
+**Re-check after a rollback:** `npm run lint`, `npx tsc --noEmit`, `npm run build` in `frontend/`; open `/`, `/login`,
+a dashboard page. A visitor who dismissed the notice keeps a harmless `be.privacyNoticeDismissed` localStorage key.
+
 ## Backend on api.blockevidence.me, frontend on the apex (Vercel), written 2026-12-14 BEFORE the change
 
 **Revert target (code):** local tag `pre-api-subdomain` (= origin/main `df0241b`). Changes: `dns-update.sh` (refuses
