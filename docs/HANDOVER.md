@@ -195,7 +195,7 @@ compromise the tamper-evidence layer it sits on top of.
 
 ## 2026-12-14 (b) — Real Fabric write via the containerised backend; PDF removed from git history
 - **Did:** rebuilt Fabric (Docker Desktop had been reset), ran the prod-overlay backend in Docker -> register/verify/custody transfer on real Fabric (DR.8); `filter-repo` removed the progress-report PDF from all 53 commits (DR.9).
-- **Left:** owner reviews, then runs `git push --force-with-lease origin main` and `git push --force origin --tags`; the VM rehearsal itself.
+- **Left:** owner reviews, then force-pushes `main` + the one changed remote tag `frontend-integration-done` (exact commands in TEST_CHECKLIST DR.9); the VM rehearsal.
 - **Broken:** nothing. 296 tests 0 failures. Pre-December ledger history is gone (fresh channel, `evidence` v1.3 seq 1).
 - **Watch out for:** every SHA changed (`pre-deploy-readiness` is now `448b7ee`); other clones must re-clone, not pull. Backups are in `E:\BlockEvidence-git-backup-2026-12-14`.
 

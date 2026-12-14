@@ -199,7 +199,12 @@ $ git log --oneline pre-deploy-readiness..HEAD                     -> 17 commits
 $ git remote add origin https://github.com/debopamghosh12/Crime_evidence_Spring.git   (filter-repo had removed it)
 $ ./mvnw -B test   -> Tests run: 296, Failures: 0, Errors: 0, Skipped: 1 ; BUILD SUCCESS (same as before the rewrite)
 local file frontend/src/components/BlockEvidence_Progress_Report.pdf: still present (17566 bytes), ignored
+remote tags vs local (git ls-remote): only frontend-integration-done differs (remote 2103903 -> local fb47d4c; the
+  old one points at a commit containing the PDF). The 8 other remote tags are unchanged; pre-deploy-readiness is local-only.
 ```
+Push (by the owner, after review; NOT run here):
+`git push --force-with-lease=main:0d2873e3068f6e0dc5c147679811a5afd3c4bc77 origin main` and
+`git push --force origin refs/tags/frontend-integration-done`
 ### P3.1 Automated Java tests: `./mvnw -o test`
 ```
 Tests run: 4, Failures: 0, Errors: 0, Skipped: 0  config.JwtPropertiesTest
