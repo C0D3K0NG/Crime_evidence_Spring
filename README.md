@@ -50,9 +50,8 @@ npm install
 npm run dev                        # http://localhost:3000
 ```
 
-Log in with any of the seeded dev users (`collector@blockevidence.local`, `judge@blockevidence.local`,
-etc. - see `TESTING_GUIDE.md` Part 1 for the full list) and the password you set as
-`BLOCKEVIDENCE_DEV_SEED_PASSWORD`.
+Log in as any of the seeded dev users (one per role - `TESTING_GUIDE.md` Part 1 lists their logins) with
+the password you set as `BLOCKEVIDENCE_DEV_SEED_PASSWORD`.
 
 **What you will NOT be testing this way**: real Fabric consensus, real transaction IDs, real per-user
 CA-issued identities (A2), anything about how the actual blockchain layer behaves under a real network.

@@ -110,7 +110,7 @@ export default function LoginPage() {
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         className="block w-full bg-[#151921] border border-[#1f2937] rounded-lg py-3 pl-10 pr-4 text-white placeholder:text-[#4b5563] focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all text-sm outline-none"
-                                        placeholder="you@blockevidence.local"
+                                        placeholder="name@agency.example"
                                         autoComplete="off"
                                     />
                                 </div>
