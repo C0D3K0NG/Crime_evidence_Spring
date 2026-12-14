@@ -1,5 +1,18 @@
 # Rollback
 
+## EC2 deployment kit (deploy/), written 2026-12-14 BEFORE any change
+
+**Revert target:** local tag `pre-ec2-deploy` (`718e510`, not pushed). Everything for this task is additive except one
+edit to a verified file: `docker-compose.prod.yml` gains a `caddy` service + two volumes, and `.env.example` gains the
+VM-only variables. To undo just those: `git checkout pre-ec2-deploy -- docker-compose.prod.yml .env.example`. To undo the
+whole task: `git reset --hard pre-ec2-deploy` (stash first) or delete `deploy/` and revert the doc commits.
+**Not touched:** application code, `docker-compose.yml` (local `docker compose up` stays identical), `Dockerfile`,
+`scripts/fabric/*`, `chaincode/scripts/*` (the WSL flow), the frontend.
+**Re-check after a rollback:** `docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q` with a prod env file,
+`docker compose config -q` with the local `.env`, `./mvnw -B test`.
+**On the VM** (once it exists) nothing here is destructive except `deploy/reset-all.sh`, which takes a full backup first;
+restoring that backup is the rollback for a reset (deploy/README.md, "Restore").
+
 ## Git history rewrite: progress-report PDF removed from every commit (2026-12-14)
 
 **Ordering slip:** this entry was written straight AFTER the rewrite, not before it as CLAUDE.md requires. The backups below
