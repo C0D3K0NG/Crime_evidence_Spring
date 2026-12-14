@@ -3053,6 +3053,14 @@ the DR.8 stack running as before.
       hides it (also in other open frames); reload keeps it hidden; no hydration errors in the console.
 - [x] **PP.7** keyboard: notice link and OK reachable with Tab, visible focus outline.
 
+## RD. Root README redesign (`docs/features/readme-redesign.md`) - added and run 2026-12-14
+
+- [x] **RD.1** every relative link/image in README.md exists -> 16/16 OK.
+- [x] **RD.2** the 3 Mermaid blocks parse and render (Mermaid 11) on light and dark backgrounds -> 3/3 ok, 0 render errors.
+- [x] **RD.3** all 12 images load; no IP, token, Zone ID or excluded wording in README.md (only `127.0.0.1`).
+- [ ] **RD.4** owner: on github.com (PR rich diff / branch page), light and dark theme: banner, badges, alerts, 3
+      diagrams and the `<details>` blocks render.
+
 ## EC2 — run on the instance (owner, tickable; added 2026-12-14)
 
 Run on the real EC2 instance following `deploy/README.md`. **Tick only with the actual output pasted underneath**: the
