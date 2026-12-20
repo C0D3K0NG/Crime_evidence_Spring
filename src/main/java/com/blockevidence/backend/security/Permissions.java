@@ -27,6 +27,9 @@ public final class Permissions {
     /** C5 (security review 2): the integrity sweep report (orphan pins, tampered ids) - an operator view. */
     public static final String VIEW_INTEGRITY_REPORT = "hasRole('ADMIN')";
 
+    /** Retest follow-up 3 (D-117): start an integrity sweep on demand - same operator role as the report. */
+    public static final String RUN_INTEGRITY_SWEEP = "hasRole('ADMIN')";
+
     private Permissions() {
     }
 }

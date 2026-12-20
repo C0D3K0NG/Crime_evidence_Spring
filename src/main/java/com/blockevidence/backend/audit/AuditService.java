@@ -68,6 +68,24 @@ public class AuditService {
         recordDenied(action, resource, detail, currentIp());
     }
 
+    /**
+     * D-116: the same denied-access row, committed in its OWN transaction. A caller that denies inside a write
+     * transaction (CaseService.update / addMember / removeMember) then throws, which rolls that transaction back; with
+     * REQUIRED the audit row would be rolled back with it and the denial would leave no trace.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void recordDeniedIndependently(AuditAction action, String resource, String detail) {
+        recordDenied(action, resource, detail, currentIp());
+    }
+
+    /** An action a signed-in user took that is worth an access-log row but is not an evidence read (e.g. D-117's
+     *  on-demand integrity sweep). User and IP come from the request, like {@link #recordDenied}. */
+    @Transactional
+    public void recordAction(AuditAction action, String resource, String detail) {
+        AuthenticatedUser user = currentUser();
+        save(user == null ? null : user.userId(), user == null ? null : user.email(), action, resource, detail, currentIp());
+    }
+
     /** C5: an event raised by the system itself (the integrity sweep), not by a request: no user, no IP. */
     @Transactional
     public void recordSystem(AuditAction action, String resource, String detail) {

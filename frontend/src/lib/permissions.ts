@@ -25,3 +25,10 @@ export const canManageCases = can("ADMIN", "PROSECUTOR");
 // items in their own cases, items they registered, hold or are being handed, or hold a key for; the backend answers
 // 404 for anything else and filters every list itself. The UI uses this only to word that 404 honestly.
 export const seesAllEvidence = can("AUDITOR", "JUDGE", "ADMIN");
+
+// Retest follow-up 2 (D-116, revised): roles that see every CASE record (CaseService.SEES_ALL_CASES). Everyone else,
+// PROSECUTOR included, sees the cases they lead, created or are on the team of. Wording only.
+export const seesAllCases = can("AUDITOR", "JUDGE", "ADMIN");
+
+// Retest follow-up 3 (D-117): Permissions.VIEW_INTEGRITY_REPORT / RUN_INTEGRITY_SWEEP.
+export const canRunIntegrityCheck = can("ADMIN");

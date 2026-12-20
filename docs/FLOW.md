@@ -490,8 +490,8 @@ Lists (GET /api/evidence/search, /api/cases/{id}/evidence, /api/dashboard, /api/
 ## 25. Integrity sweep (C5, security review 2, D-112). BUILT 2026-12-20
 
 ```
-IntegritySweepScheduling.run   (@Scheduled fixedDelay ${interval:6h}, initialDelay 10m; bean absent when enabled=false)
-  -> IntegritySweepService.runGuarded
+IntegritySweepScheduling.run   (@Scheduled fixedDelay ${interval:6h}, initialDelay 2m (D-117); bean absent when enabled=false)
+  -> IntegritySweepService.runGuarded   (running flag taken -> skip: a sweep is already running on this instance, D-117)
      -> PostgresAdvisoryLock.runExclusively (pg_try_advisory_lock; held elsewhere -> skip, no report)
         -> sweep(): ids = projections.findAll ∪ caseLinks.findAll
            per id: ledger.getEvidence             none -> missingOnLedger + alert
@@ -505,4 +505,30 @@ IntegritySweepScheduling.run   (@Scheduled fixedDelay ${interval:6h}, initialDel
         -> lastReport
   Read by: IntegritySweepHealthIndicator (/actuator/health component integritySweep, details ADMIN only)
            AdminIntegrityController GET /api/admin/integrity (ADMIN; 204 before the first run)
+
+POST /api/admin/integrity/run   (D-117, ADMIN; RateLimitFilter /api/** budget first)        <- MODIFIED 2026-12-20
+  -> AdminIntegrityController.run
+     -> IntegritySweepService.startInBackground
+          running.compareAndSet(false, true) fails -> false -> 409 SWEEP_RUNNING
+          else background.execute(lockedSweep -> lock.runExclusively(sweep) ... finally running=false) -> true
+     -> audit.recordAction(INTEGRITY_SWEEP_REQUESTED)   (best-effort) -> 202 {"status":"STARTED"}
+  Frontend: dashboard/[userId]/page.tsx -> IntegrityCard (ADMIN only) -> POST, then poll GET until finishedAt changes
+```
+
+## 26. Case-record scope (A5 follow-up, D-116) and dashboard routing (D-115). BUILT 2026-12-20
+
+```
+GET /api/cases            -> CaseController.list(user) -> CaseService.list(user)
+                               AUDITOR|JUDGE|ADMIN -> cases.findAllByOrderByCreatedAtDesc   (PROSECUTOR scoped, D-116 revised)
+                               else -> cases.findVisibleTo(userId)   (lead OR created_by OR EXISTS case_members)
+GET /api/cases/{id}       -> CaseService.get(id, user) -> loadVisible
+GET /api/cases/{id}/evidence -> CaseService.evidence(id, user) -> loadVisible -> per link EvidenceService.findReadable (D-111)
+PUT /api/cases/{id}, POST /{id}/members, DELETE /{id}/members/{userId}  (MANAGE_CASES) -> CaseService.update / addMember /
+  removeMember -> loadVisible first (an off-team PROSECUTOR gets the same 404)
+  loadVisible: load (missing -> 404) -> canSee? no -> audit.recordDeniedIndependently(ACCESS_DENIED, "case:<id>")
+               (REQUIRES_NEW, survives the write transaction's rollback) -> the same 404
+
+Frontend routing:
+/dashboard                      -> app/dashboard/page.tsx: AuthContext restored -> replace(/dashboard/<me>) or replace(/login)
+/dashboard/<other id>/<rest>    -> [userId]/layout.tsx: userId != me -> replace(/dashboard/<me>/<rest>), render nothing meanwhile
 ```

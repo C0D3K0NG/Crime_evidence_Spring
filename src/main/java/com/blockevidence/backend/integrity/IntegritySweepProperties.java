@@ -18,5 +18,5 @@ import org.springframework.validation.annotation.Validated;
 public record IntegritySweepProperties(
         @DefaultValue("true") boolean enabled,
         @NotNull @DefaultValue("6h") Duration interval,
-        @NotNull @DefaultValue("10m") Duration initialDelay) {
+        @NotNull @DefaultValue("2m") Duration initialDelay) {
 }

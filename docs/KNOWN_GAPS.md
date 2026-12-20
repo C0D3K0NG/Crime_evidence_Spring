@@ -166,8 +166,8 @@ H1-H4/A6 (Phase 4 complete) - search/filter/pagination, dashboard aggregates, th
 
 ## E3. Security review 2 residuals (2026-12-20, branch fix/security-review-2)
 
-- **Case metadata is not scoped** (D-111): any role can list cases and open a case's title, lead and team. Only the evidence
-  inside is filtered (A5). Scoping cases is a follow-up.
+- ~~**Case metadata is not scoped**~~ (D-111). **Closed 2026-12-20 by D-116** (retest follow-up 2): a COLLECTOR or
+  FORENSIC_ANALYST sees only cases they lead, created or are on the team of. See E4 for what remains.
 - **List scope follows the projection** (G3 lag, seconds): a just-registered or just-transferred item can be missing from
   search, the dashboard or the activity feed until the event syncs. Per-item reads check the LEDGER, so they are never stale.
 - **A receiver who rejects a transfer keeps sight of the item**, because the F3 key wrapped at initiation is not revoked.
@@ -186,3 +186,18 @@ H1-H4/A6 (Phase 4 complete) - search/filter/pagination, dashboard aggregates, th
   every 6h, which is fine at project scale (interval configurable).
 - **Server-held secrets** (C-08, C-10) are unchanged. The Secrets Manager move is proposed, not built
   (docs/THREAT_MODEL.md §5).
+
+## E4. Retest follow-up residuals (2026-12-20, branch fix/retest-followups)
+
+- ~~**PROSECUTOR sees every case record**~~: **closed the same day** (D-116 revised). PROSECUTOR is scoped, so a prosecutor
+  can only be put on a case it is not on by ADMIN or by a prosecutor already on that case.
+- **Registering evidence takes a typed case number and is not team-checked** (unchanged E3 behaviour): a COLLECTOR or
+  FORENSIC_ANALYST can still register into a case they cannot see. The registrant then sees their own item (D-111) but
+  not the case.
+- **The on-demand sweep's 409 is per instance** (D-117): with a second backend instance, a run requested while the OTHER
+  instance sweeps gets 202 and then skips quietly at the advisory lock (logged).
+- **The first sweep is 2 minutes after the scheduler starts,** not after an explicit "ready" event. In Spring the two are
+  the same moment for practical purposes; health shows UNKNOWN for those 2 minutes.
+- **A wrong user id in /dashboard/<id> is corrected on the client,** after the session restores from sessionStorage. The
+  server cannot see that session, so the other id stays in Next's inline payload of the first response (never in visible
+  text or links). The id never controlled data: every API call is made as the JWT's user.

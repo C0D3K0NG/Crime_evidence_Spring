@@ -20,5 +20,7 @@ public enum AuditAction {
      *  read-model row with no ledger record. Written by the system (no user, no IP). */
     INTEGRITY_ALERT,
     /** C5: the sweep found the Postgres projection out of step with the ledger and rewrote it from the ledger. */
-    PROJECTION_RESYNCED
+    PROJECTION_RESYNCED,
+    /** Retest follow-up 3 (D-117): an ADMIN started an integrity sweep on demand (POST /api/admin/integrity/run). */
+    INTEGRITY_SWEEP_REQUESTED
 }

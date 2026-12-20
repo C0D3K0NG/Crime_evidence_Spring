@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import api, { logApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
+import IntegrityCard from "@/components/dashboard/IntegrityCard";
+import { canRunIntegrityCheck } from "@/lib/permissions";
 
 // Matches com.blockevidence.backend.dto.DashboardResponse exactly (GET /api/dashboard, H2).
 interface DashboardStats {
@@ -62,6 +64,9 @@ export default function DashboardPage() {
                     Role: {user?.role}
                 </div>
             </div>
+
+            {/* Retest follow-up 3 (D-117): ADMIN only - same role as Permissions.RUN_INTEGRITY_SWEEP. */}
+            {canRunIntegrityCheck(user?.role) && <IntegrityCard />}
 
             <div className="grid gap-8 md:grid-cols-2">
                 {/* Left column: status/type breakdown */}

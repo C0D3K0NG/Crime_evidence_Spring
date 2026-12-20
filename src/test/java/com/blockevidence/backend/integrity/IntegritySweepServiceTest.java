@@ -255,6 +255,54 @@ class IntegritySweepServiceTest {
         verify(projections, never()).findAll();
     }
 
+    // ------------------------------------------------- retest follow-up 3 (D-117): on-demand runs
+
+    /** A background "thread" the test releases by hand, so "a sweep is running" is a fact, not a race. */
+    final List<Runnable> queued = new ArrayList<>();
+    final IntegritySweepService onDemand = new IntegritySweepService(ledger, ipfs, new VerificationService(ipfs, clock),
+            projections, links, users, notifications, audit, lock, tx, clock, queued::add);
+
+    @Test
+    void anOnDemandRunReturnsAtOnceRefusesASecondUntilItFinishesAndThenReports() {
+        item(true);
+
+        assertThat(onDemand.startInBackground()).isTrue();
+        assertThat(queued).hasSize(1);
+        assertThat(onDemand.lastReport()).as("nothing has run yet: the request returned before the sweep").isEmpty();
+        assertThat(onDemand.isRunning()).isTrue();
+        assertThat(onDemand.startInBackground()).as("second click while running").isFalse();
+        assertThat(onDemand.runGuarded()).as("the timer firing meanwhile skips too").isEmpty();
+        assertThat(queued).hasSize(1);
+
+        queued.remove(0).run();
+
+        assertThat(onDemand.isRunning()).isFalse();
+        assertThat(onDemand.lastReport()).hasValueSatisfying(r -> assertThat(r.result()).isEqualTo("CLEAN"));
+        assertThat(onDemand.startInBackground()).as("free again").isTrue();
+    }
+
+    @Test
+    void aFailingOnDemandRunStillReleasesTheFlag() {
+        when(projections.findAll()).thenThrow(new IllegalStateException("database gone"));
+
+        assertThat(onDemand.startInBackground()).isTrue();
+        queued.remove(0).run();
+
+        assertThat(onDemand.isRunning()).isFalse();
+        assertThat(onDemand.startInBackground()).isTrue();
+    }
+
+    @Test
+    void anotherInstanceHoldingTheLockMakesTheOnDemandRunAQuietSkip() {
+        lockFree = false;
+
+        assertThat(onDemand.startInBackground()).isTrue();
+        queued.remove(0).run();
+
+        assertThat(onDemand.lastReport()).isEmpty();
+        assertThat(onDemand.isRunning()).isFalse();
+    }
+
     @Test
     void theHealthComponentIsUnknownUntilTheFirstSweepThenUpWithTheResult() {
         IntegritySweepHealthIndicator health = new IntegritySweepHealthIndicator(sweep);

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import api, { apiErrorMessage, logApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { canManageCases } from "@/lib/permissions";
+import { canManageCases, seesAllCases } from "@/lib/permissions";
 import { useUserDirectory } from "@/lib/users";
 import { useToast } from "@/components/ui/Toast";
 import UserSelect from "@/components/ui/UserSelect";
@@ -131,7 +131,12 @@ export default function CaseDetailPage() {
   };
 
   if (loading) return <div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
-  if (!caseData) return <p className="text-muted-foreground text-center mt-12">Case not found.</p>;
+  // D-116: a case outside a scoped user's teams answers 404 exactly like a missing one, so say both possibilities.
+  if (!caseData) return (
+    <p className="text-muted-foreground text-center mt-12">
+      {seesAllCases(user?.role) ? "Case not found." : "Case not found, or you are not on its team."}
+    </p>
+  );
 
   return (
     <div className="space-y-6 max-w-4xl">

@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.blockevidence.backend.audit.AuditAction;
+import com.blockevidence.backend.audit.AuditService;
 import com.blockevidence.backend.crypto.ContentKeyService;
 import com.blockevidence.backend.domain.CaseRole;
 import com.blockevidence.backend.dto.AddMemberRequest;
@@ -40,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CaseService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CaseService.class);
+
     /** Who may lead a case: roles that work evidence. */
     static final Set<Role> CAN_LEAD = EnumSet.of(Role.COLLECTOR, Role.FORENSIC_ANALYST, Role.PROSECUTOR);
 
@@ -49,16 +53,29 @@ public class CaseService {
     private final UserRepository users;
     private final EvidenceService evidenceService;
     private final ContentKeyService contentKeys;
+    private final AuditService audit;
     private final Clock clock;
 
+    /**
+     * Retest follow-up 2 (D-116, revised by the owner 2026-12-20): roles that see every case record. AUDITOR and JUDGE are
+     * the read-only oversight roles (A5, same as for evidence); ADMIN manages teams and never gets content (D-108).
+     * PROSECUTOR is deliberately NOT here: like every other role it sees the cases it leads, created (a creating
+     * prosecutor also joins the team, D-108) or is on the team of, so case titles, descriptions and teams do not leak
+     * across prosecutors. Seeing a case record is not seeing its evidence - GET /{id}/evidence stays filtered per item
+     * by EvidenceAccessService.
+     */
+    static final Set<Role> SEES_ALL_CASES = EnumSet.of(Role.AUDITOR, Role.JUDGE, Role.ADMIN);
+
     public CaseService(CaseFileRepository cases, CaseMemberRepository members, CaseEvidenceLinkRepository evidenceLinks,
-            UserRepository users, EvidenceService evidenceService, ContentKeyService contentKeys, Clock clock) {
+            UserRepository users, EvidenceService evidenceService, ContentKeyService contentKeys, AuditService audit,
+            Clock clock) {
         this.cases = cases;
         this.members = members;
         this.evidenceLinks = evidenceLinks;
         this.users = users;
         this.evidenceService = evidenceService;
         this.contentKeys = contentKeys;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -83,23 +100,60 @@ public class CaseService {
         return toResponse(saved);
     }
 
-    @Transactional(readOnly = true)
-    public CaseResponse get(UUID caseId) {
-        return toResponse(load(caseId));
+    // Not @Transactional(readOnly): an out-of-scope read writes an ACCESS_DENIED audit row, which a read-only transaction
+    // would refuse (and the failure would mark the caller's transaction rollback-only). Each repository call runs in
+    // its own short transaction instead; nothing here needs a consistent snapshot across calls.
+    public CaseResponse get(UUID caseId, AuthenticatedUser user) {
+        return toResponse(loadVisible(caseId, user));
     }
 
-    @Transactional(readOnly = true)
-    public List<CaseResponse> list() {
-        return cases.findAllByOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
+    public List<CaseResponse> list(AuthenticatedUser user) {
+        List<CaseFile> visible = seesAllCases(user) ? cases.findAllByOrderByCreatedAtDesc()
+                : user == null ? List.of() : cases.findVisibleTo(user.userId());
+        return visible.stream().map(this::toResponse).toList();
+    }
+
+    static boolean seesAllCases(AuthenticatedUser user) {
+        return user != null && SEES_ALL_CASES.contains(user.role());
+    }
+
+    /** D-116: a scoped user sees a case they lead, created, or are on the team of. */
+    boolean canSee(AuthenticatedUser user, CaseFile c) {
+        if (user == null) {
+            return false;
+        }
+        if (seesAllCases(user) || user.userId().equals(c.getLeadOfficerId()) || user.userId().equals(c.getCreatedBy())) {
+            return true;
+        }
+        return members.existsByCaseIdAndUserId(c.getId(), user.userId());
+    }
+
+    /**
+     * Loads a case for a read, or answers exactly as if it did not exist (same 404 body as {@link #load}) and writes an
+     * ACCESS_DENIED audit row - the D-111 pattern for evidence, so a scoped user cannot probe which case ids exist.
+     * The audit write is best-effort: its failure must not turn the 404 into a 500.
+     */
+    private CaseFile loadVisible(UUID caseId, AuthenticatedUser user) {
+        CaseFile c = load(caseId);
+        if (!canSee(user, c)) {
+            try {
+                // Own transaction: the write paths below call this inside theirs, which the 404 then rolls back.
+                audit.recordDeniedIndependently(AuditAction.ACCESS_DENIED, "case:" + caseId, "case outside the caller's team (A5)");
+            } catch (RuntimeException e) {
+                log.warn("Could not audit a denied read of case {}: {}", caseId, e.toString());
+            }
+            throw notFound(caseId);
+        }
+        return c;
     }
 
     /**
      * E3: the full ledger records linked to this case, oldest first. One ledger call per item (like
      * {@code EvidenceService.findByCid}); this is a summary endpoint, not expected to be called per row of a list.
      */
-    @Transactional(readOnly = true)
     public List<EvidenceResponse> evidence(UUID caseId, AuthenticatedUser user) {
-        load(caseId);
+        // D-116: the case itself must be visible first; then each item is filtered by EvidenceAccessService (D-111).
+        loadVisible(caseId, user);
         // A5 (D-111): only the linked items the caller may see; a non-member sees the case but none of its evidence
         // unless they registered, hold, are receiving or hold a key for an item.
         return evidenceLinks.findByCaseIdOrderByLinkedAtAsc(caseId).stream()
@@ -109,7 +163,9 @@ public class CaseService {
 
     @Transactional
     public CaseResponse update(UUID caseId, UpdateCaseRequest request, AuthenticatedUser actor) {
-        CaseFile file = load(caseId);
+        // D-116: MANAGE_CASES says the role may manage cases; this says it may manage THIS one. A scoped PROSECUTOR off
+        // the team gets the same 404 as for a read, so the write paths cannot be used to probe or alter hidden cases.
+        CaseFile file = loadVisible(caseId, actor);
         UUID newLead = null;
         if (request.leadOfficerId() != null && !request.leadOfficerId().equals(file.getLeadOfficerId())) {
             newLead = requireLeadOfficer(request.leadOfficerId()).getId();
@@ -136,7 +192,7 @@ public class CaseService {
 
     @Transactional
     public CaseResponse addMember(UUID caseId, AddMemberRequest request, AuthenticatedUser actor) {
-        CaseFile file = load(caseId);
+        CaseFile file = loadVisible(caseId, actor);
         if (request.caseRole() == CaseRole.LEAD_OFFICER) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "USE_LEAD_OFFICER_FIELD",
                     "The lead officer is set through the case's leadOfficerId, not as a member role");
@@ -157,8 +213,8 @@ public class CaseService {
     }
 
     @Transactional
-    public CaseResponse removeMember(UUID caseId, UUID userId) {
-        CaseFile file = load(caseId);
+    public CaseResponse removeMember(UUID caseId, UUID userId, AuthenticatedUser actor) {
+        CaseFile file = loadVisible(caseId, actor);
         if (userId.equals(file.getLeadOfficerId())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_REMOVE_LEAD_OFFICER",
                     "The lead officer cannot be removed; assign a different lead officer first");
@@ -186,8 +242,11 @@ public class CaseService {
     }
 
     private CaseFile load(UUID caseId) {
-        return cases.findById(caseId).orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Case " + caseId + " does not exist"));
+        return cases.findById(caseId).orElseThrow(() -> notFound(caseId));
+    }
+
+    private static ApiException notFound(UUID caseId) {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Case " + caseId + " does not exist");
     }
 
     private CaseResponse toResponse(CaseFile c) {

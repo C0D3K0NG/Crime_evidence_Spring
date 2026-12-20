@@ -3207,3 +3207,12 @@ After deploy (owner runs these):
 - [x] **SR.4** `./mvnw test -Dtest='CaddyForwardedForIntegrationTest,ForwardedClientIpIntegrationTest*'`: 14 pass; the mutation that makes Caddy append the header fails 3/3
 - [x] **SR.6** full `./mvnw test`: 375 tests, 0 failures, 0 errors, 1 skipped, BUILD SUCCESS; frontend `tsc` clean, `npm run lint` 0 errors (9 warnings), `npm run build` succeeds
 - [ ] **SR.7** (owner, after deploy) `curl -s https://api.blockevidence.me/actuator/health` with an ADMIN token shows `integritySweep`; a non-member analyst gets 404 on another case's item
+
+## RF. Retest follow-ups (2026-12-20, branch fix/retest-followups)
+
+- [x] **RF.1** browser (`npm run start` + local backend): /dashboard signed out -> /login, signed in -> /dashboard/<own id>; /dashboard/<other id>/cases -> /dashboard/<own id>/cases; 0 CSP violations (buffered ReportingObserver, control violation detected)
+- [x] **RF.2** `./mvnw test -Dtest='CaseRecordScopeIntegrationTest,CaseServiceTest,CaseScopedReadIntegrationTest'`: every role on and off the team, list + detail + case evidence; out-of-scope 404 identical to missing + ACCESS_DENIED
+- [x] **RF.3** `./mvnw test -Dtest='AdminIntegrityControllerTest,IntegritySweepServiceTest,IntegritySweepIntegrationTest'`: 202, 409, ADMIN only, rate limited, background run reports, flag released on failure
+- [x] **RF.4** live: health `integritySweep` UP after the startup run; browser: the ADMIN card runs a check and updates; no card for FORENSIC_ANALYST
+- [x] **RF.5** full `./mvnw test`: 385 tests, 0 failures, 0 errors, 1 skipped, BUILD SUCCESS; `npm run build` succeeds, `npm run lint` 0 errors (9 warnings)
+- [ ] **RF.6** (owner, after deploy) https://blockevidence.me/dashboard redirects; GET /api/cases as a FORENSIC_ANALYST lists only their cases; /actuator/health (ADMIN) shows integritySweep within ~2 min of the deploy

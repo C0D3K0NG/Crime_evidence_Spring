@@ -253,8 +253,17 @@ class CaseScopedReadIntegrationTest {
 
             Set<String> searched = ids(call(get("/api/evidence/search").param("size", "200")
                     .header("Authorization", bearer(who))).path("items"), "evidenceId");
-            Set<String> caseList = ids(call(get("/api/cases/" + caseId + "/evidence").header("Authorization", bearer(who))),
-                    "evidenceId");
+            // Retest follow-up 2 (D-116, PROSECUTOR scoped too): the case record is scoped. Anyone off the team who is not
+            // AUDITOR/JUDGE/ADMIN (receiver, custodian, both outsiders) gets 404 for the whole case, so its evidence list
+            // is 404 - the receiver and the custodian still reach their item directly and through search.
+            boolean seesCase = !Set.of("receiver", "custodian", "outsiderAnalyst", "outsiderProsecutor").contains(who);
+            int caseListStatus = mvc.perform(get("/api/cases/" + caseId + "/evidence").header("Authorization", bearer(who)))
+                    .andReturn().getResponse().getStatus();
+            if (caseListStatus != (seesCase ? 200 : 404)) {
+                mismatches.add(who + " case evidence status " + caseListStatus);
+            }
+            Set<String> caseList = seesCase ? ids(call(get("/api/cases/" + caseId + "/evidence")
+                    .header("Authorization", bearer(who))), "evidenceId") : row.getValue();
             Set<String> activity = ids(call(get("/api/activity").param("size", "200").header("Authorization", bearer(who)))
                     .path("items"), "evidenceId");
             long total = call(get("/api/dashboard").header("Authorization", bearer(who))).path("totalEvidence").asLong();

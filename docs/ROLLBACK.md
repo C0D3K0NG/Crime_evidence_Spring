@@ -1,5 +1,16 @@
 # Rollback
 
+## Retest follow-ups (dashboard redirect, case-record scope, sweep on demand), written 2026-12-20
+
+Written after the edits, not before. They were small and additive, but CLAUDE.md asks for this first: noted honestly.
+- **Revert target:** `origin/main` at 11067f6 (security review 2 merged). Branch `fix/retest-followups` holds all of it.
+- **No runtime switch for D-116** (case scope). Roll back by image: `git -C /opt/blockevidence/repo checkout 11067f6`,
+  then `sudo deploy/update.sh --no-pull`.
+- **Sweep:** `BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED=false` still stops the timer. The on-demand endpoint stays and runs
+  one sweep per click. `BLOCKEVIDENCE_INTEGRITY_SWEEP_INITIAL_DELAY=10m` restores the old first-run delay.
+- **Re-check after a rollback:** GET /api/cases as a FORENSIC_ANALYST lists every case again (the old behaviour);
+  /actuator/health shows `integritySweep`.
+
 ## Security review 2 (A5 case-scoped reads, C5 integrity sweep, XFF test, threat model), written 2026-12-20 BEFORE the change
 
 **Revert target:** local tag `pre-security-review-2` (= `f77f22c`, the live-audit commit; branch `fix/security-review-2`
