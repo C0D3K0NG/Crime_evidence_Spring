@@ -112,7 +112,7 @@ blockevidence:
     # for ADMIN) and GET /api/admin/integrity. enabled=false stops it without a rebuild (ROLLBACK.md).
     enabled: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED:true}
     interval: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INTERVAL:6h}
-    initial-delay: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INITIAL_DELAY:10m}
+    initial-delay: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INITIAL_DELAY:2m}
   cors:
     # Frontend integration: the frontend/ Next.js dev server's origin. A comma-separated env value
     # binds to a list (Spring relaxed binding). Never "*" - see SecurityConfig's corsConfigurationSource.

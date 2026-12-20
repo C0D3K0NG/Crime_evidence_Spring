@@ -166,5 +166,17 @@ class IntegritySweepIntegrationTest {
         assertThat(json.readTree(body).path("orphanPins").get(0).asString()).isEqualTo(orphan);
         mvc.perform(get("/api/admin/integrity").header("Authorization", "Bearer " + login(auditor)))
                 .andExpect(status().isForbidden());
+
+        // D-117: an on-demand run on the real background thread and the real advisory lock. 202 at once, then a newer
+        // report appears in GET /api/admin/integrity within a few seconds.
+        java.time.Instant before = sweep.lastReport().orElseThrow().finishedAt();
+        mvc.perform(post("/api/admin/integrity/run").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isAccepted());
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (sweep.isRunning() || !sweep.lastReport().orElseThrow().finishedAt().isAfter(before)) {
+            assertThat(System.currentTimeMillis()).as("on-demand sweep finished within 30s").isLessThan(deadline);
+            Thread.sleep(100);
+        }
+        assertThat(auditLog.findAll()).extracting(a -> a.getAction()).contains(AuditAction.INTEGRITY_SWEEP_REQUESTED);
     }
 }

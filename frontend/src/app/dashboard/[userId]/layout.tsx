@@ -40,6 +40,18 @@ export default function DashboardLayout({
         }
     }, [isLoading, isAuthenticated, router]);
 
+    // Retest follow-up 1 (D-115): the id in the URL is only a path segment - every API call is made as the JWT's user, so
+    // another user's id never showed their data. It did leave a misleading URL (and nav links built from it), so swap
+    // that one segment for the signed-in user's id and keep the rest of the path (/dashboard/<other>/cases ->
+    // /dashboard/<me>/cases). replace() so Back does not bounce between the two.
+    const wrongUser = !isLoading && isAuthenticated && !!user && !!userId && userId !== user.id;
+    useEffect(() => {
+        if (wrongUser && user) {
+            const rest = pathname.split("/").slice(3).join("/");
+            router.replace(`/dashboard/${user.id}${rest ? `/${rest}` : ""}`);
+        }
+    }, [wrongUser, user, pathname, router]);
+
     if (isLoading) {
         return (
             <div className="flex h-screen items-center justify-center bg-background text-foreground">
@@ -48,7 +60,7 @@ export default function DashboardLayout({
         );
     }
 
-    if (!isAuthenticated) return null;
+    if (!isAuthenticated || wrongUser) return null;
 
     const navigation = [
         { name: "Dashboard", href: `/dashboard/${userId}`, icon: LayoutDashboard },

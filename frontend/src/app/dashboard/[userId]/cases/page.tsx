@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import api, { apiErrorMessage, logApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { canManageCases } from "@/lib/permissions";
+import { canManageCases, seesAllCases } from "@/lib/permissions";
 import { useUserDirectory } from "@/lib/users";
 import { useToast } from "@/components/ui/Toast";
 import UserSelect from "@/components/ui/UserSelect";
@@ -167,7 +167,9 @@ export default function CasesPage() {
       ) : cases.length === 0 ? (
         <div className="flex flex-col items-center justify-center h-64 text-muted-foreground space-y-3">
           <FolderOpen className="h-12 w-12 opacity-30" />
-          <p className="text-sm">No cases yet.</p>
+          <p className="text-sm">
+            {seesAllCases(user?.role) ? "No cases yet." : "You are not on any case team yet."}
+          </p>
         </div>
       ) : (
         <div className="grid gap-4">

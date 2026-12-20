@@ -1341,3 +1341,67 @@ key, so the rotation would not mean what it says. The options are listed for the
 **Owner decision (2026-12-20): option (c).** Rotation stays a documented gap (KNOWN_GAPS E3). There is no chaincode change
 and no metadata-only rotation. The item 5 Secrets Manager move is also deferred: no AWS SDK dependency is added, and
 `docs/THREAT_MODEL.md` §5 stays the plan.
+
+## D-115 — /dashboard index and wrong-user URLs: client-side redirect from the existing AuthContext (2026-12-20)
+
+Retest follow-up 1. New `app/dashboard/page.tsx` (client component): signed in goes to `/dashboard/<own id>`, otherwise
+`/login`. It uses `router.replace`, so Back does not return to the blank page. The `[userId]` layout swaps a different user
+id for the signed-in one and keeps the rest of the path.
+- **Rejected: middleware or a server redirect.** The session lives in sessionStorage (tab-scoped, by design), which the
+  server cannot read.
+- **Rejected: an extra /api/auth/me call.** The restored context already has the id.
+
+The id in the URL never controlled data (every request uses the JWT's user), so this is a UX and clarity fix, not a
+security boundary.
+
+## D-116 — Case records scoped like evidence: lead / creator / team member; AUDITOR, JUDGE and ADMIN see all (PROSECUTOR scoped, revised) (2026-12-20)
+
+Retest follow-up 2, closing the D-111 accepted gap. The check lives in `CaseService` (`canSee`, `loadVisible`):
+- GET /api/cases uses one JPQL query (`findVisibleTo`: lead, created_by, or EXISTS case_members) for scoped roles.
+- GET /api/cases/{id} and /{id}/evidence answer 404 with the same body as a missing case, and write ACCESS_DENIED on
+  resource `case:<id>`. The audit write is best-effort.
+- The read methods are no longer `@Transactional(readOnly)`, because a read-only transaction would refuse the audit insert.
+- Writes (PUT, members) are MANAGE_CASES, held only by roles that see every case, so they need no extra check.
+
+**On the owner's rule for ADMIN and PROSECUTOR** (asked: "tell me if you think that is wrong"):
+- **ADMIN seeing all is right:** it manages teams and never gets content (D-108).
+- **PROSECUTOR seeing all is broader than it needs to be.** A prosecutor learns the title, description and team of every
+  case, including cases handled by other prosecutors, which is real case information.
+
+I first implemented the rule as given, with this note.
+
+**Revised the same day (owner decision): PROSECUTOR is scoped like COLLECTOR and FORENSIC_ANALYST.** `SEES_ALL_CASES` is
+now AUDITOR, JUDGE and ADMIN.
+- A creating prosecutor still sees the case, because it joins the team (D-108).
+- A prosecutor who is not on the team must be added by ADMIN or by a prosecutor on that case.
+- Because PROSECUTOR holds MANAGE_CASES, the writes (PUT /{id}, POST /{id}/members, DELETE /{id}/members/{userId}) now go
+  through the same visibility check: an off-team prosecutor gets the same 404 and cannot alter or probe a hidden case.
+- Those writes run in a transaction that the 404 rolls back, so the ACCESS_DENIED row is written with the new
+  `AuditService.recordDeniedIndependently` (REQUIRES_NEW).
+
+Rejected: keeping the writes on the role check alone. That would let a prosecutor add themselves to any case whose id
+they learn, which is the BOLA pattern this item closes.
+
+## D-117 — Integrity sweep: first run 2 min after start; POST /api/admin/integrity/run, 202 + background thread, 409 via an in-JVM flag (2026-12-20)
+
+Retest follow-up 3.
+
+**Startup run.** The `initial-delay` default changed from 10m to 2m. The timer starts when the context is refreshed, so the
+first run is 2 minutes after the app is ready, and startup itself is not slowed.
+
+**On-demand run.**
+- `IntegritySweepService.startInBackground()` claims an `AtomicBoolean` and hands the sweep, still under the advisory lock,
+  to its own single daemon thread, so the request returns 202 at once.
+- The same flag makes `runGuarded()` (the timer) skip while an on-demand run is in progress, so 409 means "running on this
+  instance", whether the run came from the timer or a click.
+- Every accepted request writes an INTEGRITY_SWEEP_REQUESTED audit row (new `AuditService.recordAction`, user-attributed).
+- The K4 limiter covers the endpoint as part of /api/** (proven in AdminIntegrityControllerTest).
+
+**Rejected:**
+- `@Async` + `@EnableAsync`: app-wide, and a shared pool.
+- Spring's `applicationTaskExecutor`: a long sweep would hold a shared thread.
+- A 409 driven by `pg_try_advisory_lock` from the request: it would need the lock taken and released on the request
+  thread, which races with the background run.
+
+**UI.** The ADMIN dashboard card (`components/dashboard/IntegrityCard.tsx`) shows the last run and result, and polls GET
+/api/admin/integrity after a 202 until a newer `finishedAt` appears.

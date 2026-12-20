@@ -12,7 +12,9 @@ import org.springframework.scheduling.annotation.Scheduled;
  * test classpath turns it off), and the ONLY place @EnableScheduling is switched on, so disabling the sweep leaves no
  * scheduler thread running. fixedDelay, not fixedRate: the next sweep starts {@code interval} after the previous one
  * ENDED, so a slow sweep (many large files) can never overlap itself on one instance; the advisory lock covers
- * overlap across instances.
+ * overlap across instances. Retest follow-up 3 (D-117): the first run is 2 minutes after the scheduler starts (the
+ * context is refreshed then, i.e. the app is ready), so /actuator/health stops saying UNKNOWN soon after a deploy
+ * instead of after the first 6-hour interval, without slowing startup itself.
  */
 @Configuration
 @EnableScheduling
@@ -28,7 +30,7 @@ public class IntegritySweepScheduling {
     }
 
     @Scheduled(fixedDelayString = "${blockevidence.integrity-sweep.interval:6h}",
-            initialDelayString = "${blockevidence.integrity-sweep.initial-delay:10m}")
+            initialDelayString = "${blockevidence.integrity-sweep.initial-delay:2m}")
     public void run() {
         try {
             sweep.runGuarded();

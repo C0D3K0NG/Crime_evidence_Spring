@@ -53,7 +53,8 @@ class CaseServiceTest {
     final UserRepository users = mock(UserRepository.class);
     final EvidenceService evidenceService = mock(EvidenceService.class);
     final ContentKeyService contentKeys = mock(ContentKeyService.class);
-    final CaseService service = new CaseService(cases, members, evidenceLinks, users, evidenceService, contentKeys, clock);
+    final com.blockevidence.backend.audit.AuditService audit = mock(com.blockevidence.backend.audit.AuditService.class);
+    final CaseService service = new CaseService(cases, members, evidenceLinks, users, evidenceService, contentKeys, audit, clock);
 
     final AuthenticatedUser admin = new AuthenticatedUser(UUID.randomUUID(), "admin@example.org", Role.ADMIN);
     final List<CaseMember> stored = new ArrayList<>();
@@ -124,6 +125,45 @@ class CaseServiceTest {
         });
     }
 
+    // ------------------------------------------------- retest follow-up 2 (D-116): case records are scoped
+
+    @Test
+    void aScopedRoleOffTheTeamGetsTheSame404AsAMissingCaseEvenIfTheAuditWriteFails() {
+        wireRepositories();
+        User lead = user(Role.COLLECTOR, true);
+        CaseResponse c = service.create(create(lead.getId()), admin);
+        AuthenticatedUser outsider = new AuthenticatedUser(UUID.randomUUID(), "x@example.org", Role.FORENSIC_ANALYST);
+        org.mockito.Mockito.doThrow(new RuntimeException("audit down")).when(audit).recordDeniedIndependently(any(), any(), any());
+
+        ApiException denied = org.assertj.core.api.Assertions.catchThrowableOfType(ApiException.class,
+                () -> service.get(c.id(), outsider));
+
+        assertThat(denied.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(denied.getMessage()).isEqualTo("Case " + c.id() + " does not exist");
+        org.mockito.Mockito.verify(audit).recordDeniedIndependently(com.blockevidence.backend.audit.AuditAction.ACCESS_DENIED,
+                "case:" + c.id(), "case outside the caller's team (A5)");
+        AuthenticatedUser leadUser = new AuthenticatedUser(lead.getId(), "l@example.org", Role.COLLECTOR);
+        assertThat(service.get(c.id(), leadUser).id()).isEqualTo(c.id());
+    }
+
+    @Test
+    void theListUsesTheScopedQueryForScopedRolesIncludingProsecutorAndTheFullListForOversightRoles() {
+        when(cases.findVisibleTo(any())).thenReturn(List.of());
+        when(cases.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
+
+        for (Role r : List.of(Role.COLLECTOR, Role.FORENSIC_ANALYST, Role.PROSECUTOR)) {
+            AuthenticatedUser scoped = new AuthenticatedUser(UUID.randomUUID(), "s@example.org", r);
+            service.list(scoped);
+            org.mockito.Mockito.verify(cases).findVisibleTo(scoped.userId());
+        }
+        for (Role r : List.of(Role.AUDITOR, Role.JUDGE, Role.ADMIN)) {
+            service.list(new AuthenticatedUser(UUID.randomUUID(), "r@example.org", r));
+        }
+
+        org.mockito.Mockito.verify(cases, org.mockito.Mockito.times(3)).findAllByOrderByCreatedAtDesc();
+        assertThat(service.list(null)).isEmpty();
+    }
+
     // ------------------------------------------------- live audit 2026-12-20: items 4a and 4b
 
     @Test
@@ -181,14 +221,14 @@ class CaseServiceTest {
     void aCaseListsTheEvidenceLinkedToItByE3AndNothingElse() {
         wireRepositories();
         CaseResponse c = service.create(create(user(Role.COLLECTOR, true).getId()), admin);
-        assertThat(service.get(c.id()).evidenceIds()).isEmpty();
+        assertThat(service.get(c.id(), admin).evidenceIds()).isEmpty();
         assertThat(service.evidence(c.id(), admin)).isEmpty();
 
         linked.add(new CaseEvidenceLink(c.id(), "EV-1", admin.userId(), clock.instant()));
         // A5: the case's evidence list goes through findReadable (scope filter, no 404 per item).
         when(evidenceService.findReadable("EV-1", admin)).thenReturn(java.util.Optional.of(sampleEvidence("EV-1")));
 
-        assertThat(service.get(c.id()).evidenceIds()).containsExactly("EV-1");
+        assertThat(service.get(c.id(), admin).evidenceIds()).containsExactly("EV-1");
         assertThat(service.evidence(c.id(), admin)).extracting(EvidenceResponse::evidenceId).containsExactly("EV-1");
         assertThatThrownBy(() -> service.evidence(UUID.randomUUID(), admin)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
@@ -242,10 +282,10 @@ class CaseServiceTest {
         service.addMember(c.id(), new AddMemberRequest(analyst.getId(), CaseRole.FORENSIC_ANALYST), admin);
         when(cases.findById(c.id())).thenReturn(Optional.of(caseWith(c)));
 
-        assertThatThrownBy(() -> service.removeMember(c.id(), lead.getId())).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.removeMember(c.id(), lead.getId(), admin)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getCode()).isEqualTo("CANNOT_REMOVE_LEAD_OFFICER"));
-        assertThat(service.removeMember(c.id(), analyst.getId()).members()).extracting(CaseResponse.Member::userId).containsExactly(lead.getId());
-        assertThatThrownBy(() -> service.removeMember(c.id(), analyst.getId())).isInstanceOfSatisfying(ApiException.class,
+        assertThat(service.removeMember(c.id(), analyst.getId(), admin).members()).extracting(CaseResponse.Member::userId).containsExactly(lead.getId());
+        assertThatThrownBy(() -> service.removeMember(c.id(), analyst.getId(), admin)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
     }
 

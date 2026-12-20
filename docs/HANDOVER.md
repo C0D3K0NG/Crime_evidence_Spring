@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-20 (c) — RETEST FOLLOW-UPS (branch fix/retest-followups, D-115..D-117, TEST_CHECKLIST RF)
+- **Did:** /dashboard redirects to the user's own dashboard (or /login), and wrong-id URLs are corrected; case records scoped (COLLECTOR/ANALYST: lead, creator or team; 404 + ACCESS_DENIED); first sweep 2 min after start; POST /api/admin/integrity/run (202, 409, ADMIN) plus an ADMIN dashboard card.
+- **Left:** owner merges and deploys; RF.6 after deploy. PROSECUTOR is now case-scoped too (owner decision, D-116 revised); case writes are scope-checked.
+- **Broken:** nothing known. Nothing pushed or deployed; Fabric and the chaincode untouched.
+- **Watch out for:** local `.env` DB_PASSWORD and seed password no longer match the local Postgres container (created with older values); tests are unaffected (Testcontainers).
+
 ## 2026-12-20 (b) — SECURITY REVIEW 2 (branch fix/security-review-2, D-111..D-114, TEST_CHECKLIST SR)
 - **Did:** A5 case-scoped reads (one EvidenceAccessService, 404 + ACCESS_DENIED, scoped lists/dashboard/activity/notifications), C5 integrity sweep (6h, advisory lock, TAMPER_ALERT, forced re-sync, orphan report, health + GET /api/admin/integrity), Caddy XFF test, THREAT_MODEL.md + Secrets Manager proposal.
 - **Left:** owner merges to main and deploys (SR.7 after). Item 3: owner chose to keep key rotation as a documented gap (D-114). Item 5: Secrets Manager deferred, THREAT_MODEL.md §5 is the plan.

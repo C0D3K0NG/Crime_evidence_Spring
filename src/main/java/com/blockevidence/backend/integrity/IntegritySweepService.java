@@ -12,6 +12,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -82,9 +87,42 @@ public class IntegritySweepService {
     private final Map<String, String> alerted = new ConcurrentHashMap<>();
     private final AtomicReference<IntegritySweepReport> last = new AtomicReference<>();
 
+    /**
+     * Retest follow-up 3 (D-117): true while a sweep runs on THIS instance, scheduled or on demand. It is what lets POST
+     * /api/admin/integrity/run answer 409 without waiting, and it stops a manual run and the timer overlapping inside
+     * one JVM before either reaches the advisory lock. The lock still guards against a second instance.
+     */
+    private final AtomicBoolean running = new AtomicBoolean();
+
+    /** Runs on-demand sweeps off the request thread. One daemon thread: at most one sweep runs anyway (the flag above),
+     *  and a daemon never blocks JVM shutdown. Owned here rather than borrowed from Spring's shared task executor, so a
+     *  long sweep cannot occupy a thread another feature expects to have. */
+    private final Executor background;
+    private final ExecutorService ownedExecutor;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public IntegritySweepService(LedgerService ledger, IpfsClient ipfs, VerificationService verification,
             EvidenceProjectionRepository projections, CaseEvidenceLinkRepository links, UserRepository users,
             NotificationService notifications, AuditService audit, SweepLock lock, TransactionTemplate tx, Clock clock) {
+        this(ledger, ipfs, verification, projections, links, users, notifications, audit, lock, tx, clock, null);
+    }
+
+    /** Tests pass their own executor (e.g. Runnable::run, or one they can hold) to control when a background run happens. */
+    IntegritySweepService(LedgerService ledger, IpfsClient ipfs, VerificationService verification,
+            EvidenceProjectionRepository projections, CaseEvidenceLinkRepository links, UserRepository users,
+            NotificationService notifications, AuditService audit, SweepLock lock, TransactionTemplate tx, Clock clock,
+            Executor background) {
+        if (background == null) {
+            this.ownedExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "integrity-sweep-on-demand");
+                t.setDaemon(true);
+                return t;
+            });
+            this.background = this.ownedExecutor;
+        } else {
+            this.ownedExecutor = null;
+            this.background = background;
+        }
         this.ledger = ledger;
         this.ipfs = ipfs;
         this.verification = verification;
@@ -103,9 +141,65 @@ public class IntegritySweepService {
         return Optional.ofNullable(last.get());
     }
 
-    /** Runs a sweep under the cross-instance lock. Empty if another instance is sweeping right now. */
+    /** Runs a sweep under the cross-instance lock, on the caller's thread (the timer's). Empty if a sweep is already
+     *  running on this instance (D-117) or another instance holds the lock. */
     public Optional<IntegritySweepReport> runGuarded() {
-        return Optional.ofNullable(lock.runExclusively(this::sweep));
+        if (!running.compareAndSet(false, true)) {
+            log.info("Integrity sweep skipped: one is already running on this instance");
+            return Optional.empty();
+        }
+        try {
+            return lockedSweep();
+        } finally {
+            running.set(false);
+        }
+    }
+
+    /** True while a sweep runs on this instance (timer or on demand). */
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    /**
+     * D-117: POST /api/admin/integrity/run. Claims the running flag and hands the sweep to the background thread, so the
+     * request returns at once. False - nothing started - when a sweep is already running here; the controller turns
+     * that into 409. If another INSTANCE holds the advisory lock, the background run finds it held and skips (logged):
+     * the request cannot know that without waiting, and with one backend container it does not happen.
+     */
+    public boolean startInBackground() {
+        if (!running.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            background.execute(() -> {
+                try {
+                    lockedSweep();
+                } catch (RuntimeException e) {
+                    log.error("On-demand integrity sweep failed: {}", e.toString(), e);
+                } finally {
+                    running.set(false);
+                }
+            });
+            return true;
+        } catch (RejectedExecutionException e) {
+            running.set(false);
+            throw e;
+        }
+    }
+
+    private Optional<IntegritySweepReport> lockedSweep() {
+        Optional<IntegritySweepReport> report = Optional.ofNullable(lock.runExclusively(this::sweep));
+        if (report.isEmpty()) {
+            log.info("Integrity sweep skipped: another instance holds the sweep lock");
+        }
+        return report;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void shutdown() {
+        if (ownedExecutor != null) {
+            ownedExecutor.shutdownNow();
+        }
     }
 
     /** The sweep itself, without the lock. Package-private: callers go through {@link #runGuarded}. */

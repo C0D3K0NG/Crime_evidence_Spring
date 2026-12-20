@@ -55,17 +55,19 @@ public class CaseController {
 
     @GetMapping
     @PreAuthorize(Permissions.READ_EVIDENCE)
-    @Operation(summary = "List cases", description = "Any authenticated role (case-level read restriction, "
-            + "A5, is not built - every case is visible to every authenticated user today).")
-    public List<CaseResponse> list() {
-        return caseService.list();
+    @Operation(summary = "List cases", description = "Any authenticated role, scoped (A5, D-116): AUDITOR, JUDGE "
+            + "and ADMIN see every case; every other role, PROSECUTOR included, sees the cases it leads, created or is on "
+            + "the team of.")
+    public List<CaseResponse> list(@AuthenticationPrincipal AuthenticatedUser user) {
+        return caseService.list(user);
     }
 
     @GetMapping("/{id}")
     @PreAuthorize(Permissions.READ_EVIDENCE)
-    @Operation(summary = "Get a case", description = "Any authenticated role.")
-    public CaseResponse get(@PathVariable UUID id) {
-        return caseService.get(id);
+    @Operation(summary = "Get a case", description = "Same scope as the list (D-116). A case outside it answers 404, "
+            + "exactly like a missing one, and writes an ACCESS_DENIED audit row.")
+    public CaseResponse get(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUser user) {
+        return caseService.get(id, user);
     }
 
     @GetMapping("/{id}/evidence")
@@ -106,7 +108,8 @@ public class CaseController {
             first). F3: the removed member's wrapped content key is deleted for every evidence item linked to \
             this case - NOT retroactive (content they already decrypted before this point is unaffected, and \
             the content key itself is not rotated, a stated limit).""")
-    public CaseResponse removeMember(@PathVariable UUID id, @PathVariable UUID userId) {
-        return caseService.removeMember(id, userId);
+    public CaseResponse removeMember(@PathVariable UUID id, @PathVariable UUID userId,
+            @AuthenticationPrincipal AuthenticatedUser user) {
+        return caseService.removeMember(id, userId, user);
     }
 }
