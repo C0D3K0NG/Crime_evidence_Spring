@@ -201,3 +201,26 @@ H1-H4/A6 (Phase 4 complete) - search/filter/pagination, dashboard aggregates, th
 - **A wrong user id in /dashboard/<id> is corrected on the client,** after the session restores from sessionStorage. The
   server cannot see that session, so the other id stays in Next's inline payload of the first response (never in visible
   text or links). The id never controlled data: every API call is made as the JWT's user.
+
+## E5. Role governance design: accepted limits (2026-12-20, design only, branch design/role-governance)
+
+- **Two judges unavailable at once** (D-124 item 3).
+  - With the 3-judge production minimum, the court works with any one judge suspended, revoked or absent.
+  - If a second judge is also unavailable, or simply obstructs (every judge-only quorum needs both remaining judges, so
+    either can veto), no new judge can be granted. The depletion guard also refuses removing either remaining judge.
+  - The court stalls until one returns or is reinstated. Reinstating needs 3 leads or judges, so an obstructing judge
+    can veto that too.
+  - The same applies to POLICE when two of its 3 senior officers are unavailable.
+  - **Alternatives considered:**
+    1. **A 4th judge minimum.** Rejected: it only moves the limit to three judges out, and makes the smallest real
+       deployment larger still.
+    2. **A cross-org emergency rule** (e.g. 4 leads from 3 orgs can grant a judge when fewer than 2 are active).
+       Rejected: it lets non-judges create judges, which is the escalation the governance exists to prevent, and an
+       "emergency" condition is easy to manufacture by suspending judges.
+  - **What we chose:** a documented operational limit. The remedy is organisational (the court appoints cover), not
+    technical.
+- **Single-org quorums kept by owner decision** (D-123 item 5):
+  - POLICE (2 senior officers) can grant a collector;
+  - COURT (2 judges) can suspend a non-judge, a temporary measure that needs ≥ 2 orgs to lift or make permanent.
+- **The DEMO seed is below the production minimum on purpose** (2 judges, 2 senior police, a single oversight member).
+  Judges, seniors and the oversight head cannot be removed in the demo until a successor is added.

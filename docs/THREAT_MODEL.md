@@ -150,3 +150,29 @@ Rotate. With a customer-managed KMS key instead of the default, also allow `kms:
 
 **In short:** it moves secrets from "any file read on the VM" to "running code on the VM", and adds an audit trail. It
 does not change who the backend trusts. Only section 4, items 2 and 3, does that.
+
+## 6. Role governance (design ACCEPTED 2026-12-20, D-118 to D-122; not built)
+
+Planned change: one account per person, and roles granted only by an M-of-N quorum, with every proposal and vote signed
+and stored on the ledger. Below, what that changes in sections 2 and 3, and what it does not.
+
+| Attacker | Today | With governance enforced (design Phase 4) |
+|---|---|---|
+| Someone who learns a shared role password | Becomes that role; their actions can't be told apart from the real holder's | No shared logins. A stolen password is one person's account, and every action names that person |
+| Postgres write access (2.3) | Inserting or editing a `users` row with `role=PROSECUTOR` or `AUDITOR` gives that role through the API (JWT role comes from Postgres) | The JWT role comes from the mirrored ledger grant; a DB-only role grants nothing, and the chaincode refuses writes from anyone without a ledger grant |
+| The registrar secret (A2 residual 2) | Can mint a working `role=JUDGE` certificate for anyone | A minted certificate without an ACTIVE grant is refused by the chaincode. It **can** still mint a second certificate for an existing granted person (role and org match), so the registrar stays sensitive |
+| A single rogue ADMIN or judge | Nothing on the ledger records who made someone a judge | Cannot grant alone: each grant needs distinct, eligible approvers (ADMIN needs 3 orgs), and every vote is attributable |
+| A person who must be removed | Wallet deletion only; peers accept the old certificate (no CRL) | A REVOKE or SUSPEND quorum; the chaincode refuses their next write in the next block, CRL or not |
+| **The API process or the VM (2.1, 2.2)** | Acts as anyone | **Unchanged.** The backend still holds every user's signing key (C-08), so it can sign every vote. The quorum collapses to "whoever controls the backend" |
+| **A peer admin on the single VM (3)** | Can install any chaincode | **Unchanged.** It can deploy a chaincode version without the governance checks; the history still shows the upgrade transaction |
+| Time manipulation | n/a | Fabric transaction timestamps are proposed by the client, so a compromised backend could backdate votes inside a deadline |
+| Collusion of M legitimate approvers | n/a | Allowed by definition; it is visible and attributable afterwards |
+| One org acting alone | n/a | No single org can create an ADMIN, AUDITOR or PROSECUTOR, change the rules, or revoke anyone. **Two single-org quorums remain, by owner decision (D-123):** POLICE (2 senior officers) can create collectors, and COURT (2 judges) can suspend a non-judge (temporary). Disposal is COURT-only by design, after a POLICE or PROSECUTION request. GRANT JUDGE now needs a lead from another org |
+| Removing key people | n/a | Hard guards keep ≥ 2 active judges and ≥ 2 senior police (D-123), and someone promotable in every org with a lead (D-124). With the 12-person production minimum, any one person, including a rogue judge, senior officer or head, can be removed and every rule still works |
+| Two judges unavailable at once | n/a | **Accepted limit.** With 2 of 3 judges out (or one out and one obstructing), no new judge can be granted until one returns. Rejected fixes: a 4th judge (only moves the limit) and a cross-org emergency rule (lets non-judges make judges, and the "emergency" can be manufactured by suspending judges). KNOWN_GAPS E5 |
+| ADMIN escalation | Holds no ledger power today | Still none: ADMIN can propose only COLLECTOR, FORENSIC_ANALYST and PROSECUTOR, never votes on JUDGE, AUDITOR or ADMIN, and no config can change that |
+
+**In one sentence:** governance moves "who may hold a role" from one database row or one registrar decision to a signed,
+multi-person, permanent record. It still trusts the backend that holds the keys, and the single machine that runs every
+node. Removing those needs THREAT_MODEL §4 items 1–4: separate orgs on separate machines, client-side signing, and an
+HSM-held CA key.
