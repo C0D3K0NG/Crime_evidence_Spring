@@ -3216,3 +3216,21 @@ After deploy (owner runs these):
 - [x] **RF.4** live: health `integritySweep` UP after the startup run; browser: the ADMIN card runs a check and updates; no card for FORENSIC_ANALYST
 - [x] **RF.5** full `./mvnw test`: 385 tests, 0 failures, 0 errors, 1 skipped, BUILD SUCCESS; `npm run build` succeeds, `npm run lint` 0 errors (9 warnings)
 - [ ] **RF.6** (owner, after deploy) https://blockevidence.me/dashboard redirects; GET /api/cases as a FORENSIC_ANALYST lists only their cases; /actuator/health (ADMIN) shows integritySweep within ~2 min of the deploy
+
+## RG. Role governance (design/role-governance)
+
+Phase 0, design only, 2026-12-20:
+
+- [x] **RG.0.1** `git diff --stat origin/main` touches only `docs/`
+- [x] **RG.0.2** the design covers all 10 requested sections plus open questions (`docs/ROLE_GOVERNANCE_DESIGN.md` §1–§12)
+- [x] **RG.0.3** full `./mvnw test`, `go test ./...` in chaincode/evidence and `npm run build` still pass on this branch
+      (no code changed; results in the phase report)
+- [x] **RG.0.4** (owner) answered the §11 questions; D-118 to D-122 ACCEPTED 2026-12-20
+- [x] **RG.0.5** the §13 feasibility table shows every rule can be met from the DEMO seed (with D-123), and that no
+      single person can complete any action
+- [ ] **RG.0.6** (Phase 1) each §13.2 and §13.3 row becomes a Go test against the fake ledger
+- [x] **RG.0.7** (owner) answered §11.2; D-123 ACCEPTED 2026-12-20
+- [x] **RG.0.8** §13.4 re-run against the DEMO seed and the 9-person production minimum: no single person can complete
+      any action; one judge suspended leaves the court able to act; 3 production failures recorded as D-124
+- [x] **RG.0.9** (owner) answered §11.3; D-124 ACCEPTED 2026-12-20
+- [x] **RG.0.10** §13.5 final run: no failing rows against the DEMO seed or the 12-person production minimum

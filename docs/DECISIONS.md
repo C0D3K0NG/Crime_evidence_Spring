@@ -1405,3 +1405,108 @@ first run is 2 minutes after the app is ready, and startup itself is not slowed.
 
 **UI.** The ADMIN dashboard card (`components/dashboard/IntegrityCard.tsx`) shows the last run and result, and polls GET
 /api/admin/integrity after a 202 until a newer `finishedAt` appears.
+
+## D-118 — Role governance (ACCEPTED 2026-12-20, design only): enforce at the chaincode via a ledger grant, not at the CA or in Postgres (2026-12-20)
+
+`docs/ROLE_GOVERNANCE_DESIGN.md` §3.
+- **The check that matters:** `authorise()` will require the signer to hold an ACTIVE `GRANT` on the ledger whose role,
+  org and grant id match the certificate. It sits behind a ledger flag `enforceGrants` that only a CONFIG quorum can flip.
+- **One role per person;** a designation (SENIOR, HEAD) is a flag on the grant, read from the ledger and never from the
+  certificate. Each role belongs to exactly one org (AUDITOR is in OVERSIGHT, ADMIN in IT).
+- **Rejected: gating only at enrollment.** The registrar would still be a one-person path to a working JUDGE, and peers
+  do not check revocation.
+- **Rejected: enforcing in the backend only.** Postgres or backend compromise would bypass it (C-08).
+
+## D-119 — Quorum rules as versioned on-ledger configuration, frozen per proposal, with hard rules no config can relax (ACCEPTED 2026-12-20) (2026-12-20)
+
+`GOVCONFIG` holds the rules (§1.2); each proposal is decided by the config version it was created under. A CONFIG change
+needs 3 leads or judges from 3 different orgs, with a 14-day deadline.
+
+**Hard-coded in the chaincode, whatever the config says (§1.3):**
+- no self-vote or self-proposal;
+- no double vote;
+- the proposer is never the only approver;
+- a **floor of 2 approvals for every rule**;
+- **ADMIN can never propose, sponsor or vote on JUDGE, AUDITOR or ADMIN grants**;
+- votes of a suspended or revoked voter on open proposals are voided and the tally recomputed, while final outcomes stand.
+
+**Rejected:**
+- Hard-coded rules in Go: they change only by upgrade, which a single peer admin controls.
+- Rules in Postgres: not tamper-evident.
+- Making the floor configurable: then a config vote could remove it.
+
+## D-120 — Genesis: one-shot InitGovernance labelled DEMO or PRODUCTION, each member activates their own grant (ACCEPTED 2026-12-20) (2026-12-20)
+
+**Chosen:**
+- `InitGovernance` is callable once, by a throw-away `gov.genesis=true` identity.
+- Committee grants start as PENDING_ACK and go ACTIVE only through each member's own `AcknowledgeGenesis`.
+- Designations are fixed at genesis; later changes go through quorum.
+- The DEMO genesis is the 11 dev-seed accounts, labelled DEMO everywhere (ledger label, names, UI banner).
+- The PRODUCTION genesis is one lead per org, named by the deploying authority (procedure in §4.3).
+
+**Rejected:**
+- Genesis grants hard-coded in chaincode.
+- A multi-signature genesis transaction (Fabric has a single creator).
+- Seeding in production (never).
+
+The production minimum is D-123 and D-124 (both ACCEPTED): 12 people.
+
+## D-121 — Vote privacy: open votes with salted reason hashes (ACCEPTED 2026-12-20) (2026-12-20)
+
+Votes (voter id, decision) are public on the channel. Reasons stay in Postgres; the ledger holds SHA-256 of reason + a
+per-record random salt.
+
+**Rejected:**
+- **Commit-reveal:** two deadlines, and non-revealers stall the vote. It adds nothing while the backend holds keys and
+  salts.
+- **Private data collections:** with one Fabric org every peer is in the collection.
+
+## D-122 — Rollout: additive chaincode first, hard cutover gated by a 0-missing readiness check, two-judge disposal in Phase 5 (ACCEPTED 2026-12-20) (2026-12-20)
+
+Six phases (§8):
+1. Additive chaincode.
+2. Backend, UI and the 11-account dev seed.
+3. Genesis and backfill.
+4. Enforcement by a quorum vote, only once `governance_readiness.sh` reports 0 enabled users without an ACTIVE grant
+   (the A2 cutover lesson).
+5. Suspension tooling and two-judge disposal: N configurable, default 2, so one judge no longer disposes. Because of the
+   floor, N cannot be set back to 1 by config; reverting needs a chaincode redeploy.
+6. Production, owner-run.
+
+Every phase is tested on the local WSL network first, by lifecycle upgrades, never `network.sh down`.
+
+**Rejected:** one combined upgrade, and enforcing per role.
+
+## D-123 — Rule refinements from the feasibility check (ACCEPTED 2026-12-20) (2026-12-20)
+
+`docs/ROLE_GOVERNANCE_DESIGN.md` §1.2, §1.3 rule 15, §4.3. Owner answers in §11.2:
+1. **REVOKE and REINSTATE:** 3 leads or judges from at least 2 orgs.
+2. **SUSPEND a judge:** 1 other judge + 1 lead of a different org.
+3. **DESIGNATION add or remove:** 1 judge + 1 lead of an org other than the subject's and COURT.
+4. **Production genesis minimum:** 3 judges and 2 senior police, enforced by `InitGovernance` for the PRODUCTION label.
+   A hard-coded **depletion guard** refuses any REVOKE, SUSPEND or SENIOR removal that would leave fewer than 2 ACTIVE
+   judges or senior police. The DEMO seed keeps 2 judges, below the minimum on purpose, so the demo must add a third
+   judge or senior before showing a judge or senior being removed.
+5. **GRANT JUDGE:** 2 judges + 1 lead of another org. GRANT COLLECTOR (POLICE only) and SUSPEND a non-judge (COURT only)
+   stay single-org by the owner's decision.
+
+**Rejected:**
+- The literal first-round rules (deadlocks).
+- A guard with a "replacement already proposed" exception: the owner chose the strict form.
+- A configurable guard (a config vote could remove it).
+
+## D-124 — Production minimum of 12, succession guard, two-judges-out accepted as a limit (ACCEPTED 2026-12-20) (2026-12-20)
+
+Found by the §13.4 re-run; owner answers in §11.3:
+1. **Production minimum 3 senior police.** With 2, the guard made a rogue senior officer unremovable.
+2. **Production genesis also includes 1 ordinary forensic analyst and 1 ordinary prosecutor,** plus a hard-coded
+   **succession guard** (§1.3 rule 16): no change may leave POLICE, LAB, PROSECUTION or OVERSIGHT with no active lead and
+   nobody to promote. COURT is covered by the judge guard; IT needs none. The production minimum is 12 people.
+3. **Two judges unavailable at once is an accepted, documented limit** (KNOWN_GAPS E5, THREAT_MODEL §6).
+
+**Rejected:**
+- A 4th judge: it only moves the limit.
+- A cross-org emergency judge rule: non-judges could make judges, and the emergency could be manufactured.
+- Exempting suspension from the guards: it brings back the deadlocks.
+
+The final check (§13.5) has no failing rows, and the design is final.

@@ -1,5 +1,11 @@
 # Rollback
 
+## Role governance Phase 0 (design only), 2026-12-20
+
+Docs only, no code or ledger changes, so this is not a risky edit. Rollback: delete branch `design/role-governance`. Each
+later phase has its own rollback plan in `docs/ROLE_GOVERNANCE_DESIGN.md` §8, including what cannot be rolled back
+(ledger writes, the genesis record, CA revocations). Those will be copied here before each phase starts.
+
 ## Retest follow-ups (dashboard redirect, case-record scope, sweep on demand), written 2026-12-20
 
 Written after the edits, not before. They were small and additive, but CLAUDE.md asks for this first: noted honestly.

@@ -193,6 +193,30 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-20 (g) — DESIGN FINAL: role governance (D-118..D-124 ACCEPTED, branch design/role-governance, pushed)
+- **Did:** applied D-124 (3 senior police, ordinary analyst and prosecutor at genesis, succession guard, 12-person production minimum); two-judges-out documented in KNOWN_GAPS E5 and THREAT_MODEL §6; §13.5 final run has no failing rows.
+- **Left:** Phase 1 (additive chaincode, Go tests for every §13 row), only when the owner says so.
+- **Broken:** nothing; docs only.
+- **Watch out for:** the guards (rules 15 and 16) make DEMO removals two-step; Phase 2 changes the demo logins (5 new accounts).
+
+## 2026-12-20 (f) — DESIGN: role governance, D-123 ACCEPTED, re-run of the check (D-124 PROPOSED)
+- **Did:** applied the §11.2 answers (cross-org GRANT JUDGE, revoke/suspend/designation rules, depletion guard, production minimum of 3 judges and 2 senior police; DEMO below it on purpose); §13.4 re-run.
+- **Left:** owner answers §11.3 (D-124: 3 senior police, LAB and PROSECUTION succession, two-judges-out limit); then Phase 1.
+- **Broken:** nothing; docs only.
+- **Watch out for:** in the DEMO, judges and seniors cannot be suspended until a third is added (the guard); Go tests for every §13 row are owed in Phase 1.
+
+## 2026-12-20 (e) — DESIGN: role governance, owner answers applied (D-118..D-122 ACCEPTED, D-123 PROPOSED)
+- **Did:** applied the 11 answers to ROLE_GOVERNANCE_DESIGN.md (orgs, proposers, floor, voiding, DEMO genesis with 11 seed accounts, 2-judge disposal in Phase 5); added the §13 feasibility and self-power check; THREAT_MODEL §6 updated.
+- **Left:** owner answers §11.2 (D-123: revoke/suspend/designation rules, production genesis minimum, COURT single-org quorum); then Phase 1.
+- **Broken:** nothing; docs only.
+- **Watch out for:** production genesis with one lead per org deadlocks (needs 2 judges + 2 senior police); the demo logins change in Phase 2 (5 new accounts).
+
+## 2026-12-20 (d) — DESIGN: role governance, Phase 0 (branch design/role-governance, D-118..D-122)
+- **Did:** docs/ROLE_GOVERNANCE_DESIGN.md (quorum config, ledger model, chaincode functions, genesis, enrollment and revocation, suspension and two-judge disposal, vote privacy, 6-phase rollout, viva summary); THREAT_MODEL §6.
+- **Left:** owner answers the 11 open questions (§11) and approves D-118..D-122; Phase 1 (additive chaincode) only after that.
+- **Broken:** nothing; docs only, all suites still green.
+- **Watch out for:** enforcement (Phase 4) is A2's hard cutover again, so it must wait for 0 missing grants; the quorum does not survive a compromised backend (C-08).
+
 ## 2026-12-20 (c) — RETEST FOLLOW-UPS (branch fix/retest-followups, D-115..D-117, TEST_CHECKLIST RF)
 - **Did:** /dashboard redirects to the user's own dashboard (or /login), and wrong-id URLs are corrected; case records scoped (COLLECTOR/ANALYST: lead, creator or team; 404 + ACCESS_DENIED); first sweep 2 min after start; POST /api/admin/integrity/run (202, 409, ADMIN) plus an ADMIN dashboard card.
 - **Left:** owner merges and deploys; RF.6 after deploy. PROSECUTOR is now case-scoped too (owner decision, D-116 revised); case writes are scope-checked.
