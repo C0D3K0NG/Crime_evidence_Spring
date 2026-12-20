@@ -6,8 +6,8 @@ export const PRIVACY_CONTACT_EMAIL = "privacy@blockevidence.me";
 
 // Shown as "Last updated" at the top of /privacy. Change BOTH when the policy text changes: the ISO value feeds
 // the <time dateTime> attribute (machine-readable), the other is what people read.
-export const PRIVACY_POLICY_LAST_UPDATED_ISO = "2026-12-14";
-export const PRIVACY_POLICY_LAST_UPDATED = "14 December 2026";
+export const PRIVACY_POLICY_LAST_UPDATED_ISO = "2026-12-20";
+export const PRIVACY_POLICY_LAST_UPDATED = "20 December 2026";
 
 // localStorage key that remembers the privacy notice was dismissed. The policy page names this key, so if it is
 // renamed, update the "Cookies and local storage" section of src/app/privacy/page.tsx too.

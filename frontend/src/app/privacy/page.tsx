@@ -117,7 +117,8 @@ export default function PrivacyPolicyPage() {
             <p>
               <strong>Audit log.</strong> To keep the evidence trail accountable, the service records security-relevant
               events: viewing or downloading an evidence item, a request that was refused for lack of permission, a
-              failed authentication, and use of a session after an account was deactivated. Each entry holds the
+              failed authentication, use of a session after an account was deactivated, and too many requests in a
+              short time (recorded once per minute per account or address, not for every refused request). Each entry holds the
               account ID and email address (when the user is known), the action, the item or address involved, the
               time, and the IP address the request came from.
             </p>

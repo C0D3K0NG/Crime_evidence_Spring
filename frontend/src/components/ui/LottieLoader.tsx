@@ -1,6 +1,10 @@
 "use client";
 
-import { DotLottieReact } from '@lottiefiles/dotlottie-react';
+import { DotLottieReact, setWasmUrl } from '@lottiefiles/dotlottie-react';
+
+// K5 / D-107: load the renderer's WebAssembly from this origin (copied into public/ by scripts/copy-dotlottie-wasm.mjs
+// on every build) instead of the jsDelivr/unpkg default, which the Content-Security-Policy blocks.
+setWasmUrl('/dotlottie-player.wasm');
 
 interface LottieLoaderProps {
   size?: number;

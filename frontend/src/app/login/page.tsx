@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
-import api from "@/lib/api";
+import api, { loginErrorMessage } from "@/lib/api";
 import { Lock, AlertCircle, Loader2, ArrowRight, BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -63,8 +63,8 @@ export default function LoginPage() {
             })();
             const [result] = await Promise.all([apiCall, minDelay]);
             login(result.accessToken, result.refreshToken, result.user);
-        } catch (err: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
-            setError(err.response?.data?.message || "Invalid email or password.");
+        } catch (err: unknown) {
+            setError(loginErrorMessage(err));
         } finally {
             setLoading(false);
         }
@@ -112,7 +112,7 @@ export default function LoginPage() {
                                         onChange={(e) => setEmail(e.target.value)}
                                         className="block w-full bg-[#151921] border border-[#1f2937] rounded-lg py-3 pl-10 pr-4 text-white placeholder:text-[#4b5563] focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all text-sm outline-none"
                                         placeholder="name@agency.example"
-                                        autoComplete="off"
+                                        autoComplete="username"
                                     />
                                 </div>
                             </div>
@@ -130,6 +130,7 @@ export default function LoginPage() {
                                         onChange={(e) => setPassword(e.target.value)}
                                         className="block w-full bg-[#151921] border border-[#1f2937] rounded-lg py-3 pl-10 pr-4 text-white placeholder:text-[#4b5563] focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all text-sm outline-none"
                                         placeholder="••••••••"
+                                        autoComplete="current-password"
                                     />
                                 </div>
                             </div>

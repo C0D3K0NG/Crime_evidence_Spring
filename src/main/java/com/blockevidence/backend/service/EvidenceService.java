@@ -38,11 +38,14 @@ import com.blockevidence.backend.ledger.LedgerService;
 import com.blockevidence.backend.model.CaseEvidenceLink;
 import com.blockevidence.backend.model.CaseFile;
 import com.blockevidence.backend.model.CaseMember;
+import com.blockevidence.backend.model.User;
 import com.blockevidence.backend.notification.NotificationService;
 import com.blockevidence.backend.repository.CaseEvidenceLinkRepository;
 import com.blockevidence.backend.repository.CaseFileRepository;
 import com.blockevidence.backend.repository.CaseMemberRepository;
+import com.blockevidence.backend.repository.UserRepository;
 import com.blockevidence.backend.security.AuthenticatedUser;
+import com.blockevidence.backend.security.Role;
 import com.blockevidence.backend.storage.ContentNotFoundException;
 import com.blockevidence.backend.storage.IpfsClient;
 import com.blockevidence.backend.storage.StorageUnavailableException;
@@ -87,12 +90,13 @@ public class EvidenceService {
     private final CaseMemberRepository caseMembers;
     private final NotificationService notifications;
     private final ContentKeyService contentKeys;
+    private final UserRepository users;
     private final Clock clock;
 
     public EvidenceService(LedgerService ledger, IpfsClient ipfs, VerificationService verification, JsonMapper json,
             UploadProperties upload, CaseFileRepository cases, CaseEvidenceLinkRepository caseLinks,
             CaseMemberRepository caseMembers, NotificationService notifications, ContentKeyService contentKeys,
-            Clock clock) {
+            UserRepository users, Clock clock) {
         this.ledger = ledger;
         this.ipfs = ipfs;
         this.verification = verification;
@@ -103,6 +107,7 @@ public class EvidenceService {
         this.caseMembers = caseMembers;
         this.notifications = notifications;
         this.contentKeys = contentKeys;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -112,8 +117,15 @@ public class EvidenceService {
     private record StoredDocument(String cid, String sha256) {
     }
 
-    private record MetadataResult(EvidenceMetadata metadata, boolean available) {
-        static final MetadataResult UNAVAILABLE = new MetadataResult(null, false);
+    /** {@code reason} is null exactly when {@code metadata} is present. */
+    private record MetadataResult(EvidenceMetadata metadata, EvidenceResponse.MetadataUnavailableReason reason) {
+        static MetadataResult unavailable(EvidenceResponse.MetadataUnavailableReason reason) {
+            return new MetadataResult(null, reason);
+        }
+
+        boolean available() {
+            return reason == null;
+        }
     }
 
     // ---------------------------------------------------------------------------------- B1, B2, C1
@@ -400,7 +412,26 @@ public class EvidenceService {
 
     public EvidenceResponse requestDisposal(String evidenceId, DisposalRequestBody body, AuthenticatedUser user) {
         ledger.requestDisposal(evidenceId, body.expectedVersion(), body.reason(), actor(user));
+        wrapForJudges(evidenceId);
         return get(evidenceId, false, user);
+    }
+
+    /**
+     * Live audit item 4b (DECISIONS D-108): a JUDGE decides a disposal (Permissions.DECIDE_DISPOSAL), so they must
+     * be able to read what they are approving. Once the ledger has ACCEPTED the request (the call above returned),
+     * every enabled JUDGE gets a wrapped copy of this item's content key. Uses the same F3 re-wrap as a new case member
+     * ({@link ContentKeyService#reWrapForNewUser}: the key is recovered from any existing holder, owner decision
+     * 2026-12-20). That is best-effort per judge and never throws, so a judge without a provisioned keypair cannot fail
+     * the request, which is already on the ledger. A judge who gets no key still sees "not authorised to decrypt",
+     * exactly as before: nothing here touches the unwrap check.
+     *
+     * <p>Not revoked when the disposal is decided: a judge who has read the content cannot "un-read" it, and C-02 keeps the
+     * item on record either way. Judges enabled LATER get nothing for requests already pending (stated in KNOWN_GAPS).
+     */
+    private void wrapForJudges(String evidenceId) {
+        for (User judge : users.findByRoleAndEnabledTrue(Role.JUDGE)) {
+            contentKeys.reWrapForNewUser(evidenceId, judge.getId());
+        }
     }
 
     public EvidenceResponse approveDisposal(String evidenceId, DisposalDecisionBody body, AuthenticatedUser user) {
@@ -448,25 +479,33 @@ public class EvidenceService {
     /**
      * F2 (design section 6): the metadata document is now ciphertext, so displaying it needs the CALLER's own
      * ECK. No wrapped key for this (evidenceId, userId) means "not available to you" - the same degrade-not-fail
-     * outcome F1 already used for a storage problem (a missing/unreadable document); this project does not
-     * distinguish "genuinely gone" from "not authorised to read" in {@code EvidenceResponse.metadataAvailable}.
+     * outcome F1 already used for a storage problem (a missing/unreadable document). Since the live audit
+     * (2026-12-20) the response also says WHICH of those it was ({@code metadataUnavailableReason}), so the frontend
+     * no longer tells a user without a key that storage is down. The no-key check stays FIRST: a user without a key
+     * never causes an IPFS read, so they cannot use this endpoint to probe storage either.
      */
     private MetadataResult readMetadata(String evidenceId, UUID userId, String cid) {
         Optional<byte[]> eck = contentKeys.unwrap(evidenceId, userId);
         if (eck.isEmpty()) {
-            return MetadataResult.UNAVAILABLE;
+            return MetadataResult.unavailable(EvidenceResponse.MetadataUnavailableReason.NO_KEY);
         }
         try {
             byte[] ciphertext = ipfs.read(cid, in -> in.readNBytes(MAX_METADATA_BYTES + AesGcmCodec.OVERHEAD_BYTES + 1));
             if (ciphertext.length > MAX_METADATA_BYTES + AesGcmCodec.OVERHEAD_BYTES) {
-                return MetadataResult.UNAVAILABLE;
+                return MetadataResult.unavailable(EvidenceResponse.MetadataUnavailableReason.UNREADABLE);
             }
             byte[] plaintext = AesGcmCodec.decrypt(eck.get(), ciphertext);
-            return new MetadataResult(json.readValue(plaintext, EvidenceMetadata.class), true);
-        } catch (ContentNotFoundException | StorageUnavailableException | JacksonException | IllegalArgumentException e) {
+            return new MetadataResult(json.readValue(plaintext, EvidenceMetadata.class), null);
+        } catch (StorageUnavailableException e) {
             // F1: a storage problem must not hide the ledger information, so degrade instead of failing.
             log.warn("Metadata {} unavailable: {}", cid, e.getClass().getSimpleName());
-            return MetadataResult.UNAVAILABLE;
+            return MetadataResult.unavailable(EvidenceResponse.MetadataUnavailableReason.STORAGE_UNAVAILABLE);
+        } catch (ContentNotFoundException e) {
+            log.warn("Metadata {} unavailable: {}", cid, e.getClass().getSimpleName());
+            return MetadataResult.unavailable(EvidenceResponse.MetadataUnavailableReason.CONTENT_MISSING);
+        } catch (JacksonException | IllegalArgumentException e) {
+            log.warn("Metadata {} unavailable: {}", cid, e.getClass().getSimpleName());
+            return MetadataResult.unavailable(EvidenceResponse.MetadataUnavailableReason.UNREADABLE);
         }
     }
 
@@ -477,7 +516,7 @@ public class EvidenceService {
                 r.currentCustodian(), r.metadataCid(), r.metadataSha256(), r.fileCid(), r.fileSha256(), r.fileSize(),
                 r.createdBy(), r.createdAt(), r.updatedBy(), r.updatedAt(), r.lastAction().name(), r.lastReason(),
                 new EvidenceResponse.Disposal(d.state().name(), d.requestedBy(), d.requestedAt(), d.reason()),
-                meta.available(), meta.metadata(), verificationResult);
+                meta.available(), meta.reason(), meta.metadata(), verificationResult);
     }
 
     // -------------------------------------------------------------------------------------- F2 Q3, download

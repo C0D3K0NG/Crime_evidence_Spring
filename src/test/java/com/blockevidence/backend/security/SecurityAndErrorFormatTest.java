@@ -20,6 +20,7 @@ import com.blockevidence.backend.TestSecrets;
 import com.blockevidence.backend.config.ClockConfig;
 import com.blockevidence.backend.config.CorsProperties;
 import com.blockevidence.backend.config.JwtProperties;
+import com.blockevidence.backend.config.RateLimitProperties;
 import com.blockevidence.backend.controller.AuthController;
 import com.blockevidence.backend.dto.MeResponse;
 import com.blockevidence.backend.dto.TokenResponse;
@@ -44,7 +45,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * (A1, A3, K1). AuthService is mocked; JwtService is real, so tokens are genuinely signed and verified.
  */
 // A slice test does not process @ConfigurationPropertiesScan from the main class, hence the explicit registration.
-@EnableConfigurationProperties({ JwtProperties.class, CorsProperties.class })
+@EnableConfigurationProperties({ JwtProperties.class, CorsProperties.class, RateLimitProperties.class })
 @WebMvcTest(controllers = { AuthController.class, RbacProbeController.class })
 @Import({ SecurityConfig.class, JwtService.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         ApiErrorWriter.class, GlobalExceptionHandler.class, ClockConfig.class })
@@ -172,6 +173,31 @@ class SecurityAndErrorFormatTest {
                 .andExpect(jsonPath("$.refreshToken").value("refresh"))
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(900));
+    }
+
+    // -------------------------------------------------------------- 429 (K4)
+
+    /** The real chain with application.yml's defaults: 5 logins/minute per IP. A distinct client address keeps this
+     *  test's bucket apart from every other test in this context (they all arrive from MockMvc's 127.0.0.1). */
+    @Test
+    void sixthLoginFromOneIpIs429InTheStandardFormatAndAudited() throws Exception {
+        when(authService.login(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(TokenResponse.bearer("access", "refresh", 900));
+        org.springframework.test.web.servlet.request.RequestPostProcessor fromClient = r -> {
+            r.setRemoteAddr("198.51.100.77");
+            return r;
+        };
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post("/api/auth/login").with(fromClient).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"u@example.com\",\"password\":\"pw\"}")).andExpect(status().isOk());
+        }
+        expectError(mvc.perform(post("/api/auth/login").with(fromClient).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"u@example.com\",\"password\":\"pw\"}")), 429, "RATE_LIMITED")
+                .andExpect(header().exists("Retry-After"));
+        org.mockito.Mockito.verify(auditService).recordDenied(
+                org.mockito.ArgumentMatchers.eq(com.blockevidence.backend.audit.AuditAction.RATE_LIMITED),
+                org.mockito.ArgumentMatchers.eq("/api/auth/login"), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq("198.51.100.77"));
     }
 
     // ------------------------------------------------- other statuses through K1

@@ -3162,3 +3162,40 @@ resolved with the date.
 - [ ] **R13 redeploy path:** after any pushed commit, `$ sudo deploy/update.sh` exits 0 and Postgres/Fabric were not
       restarted (`$ sudo docker ps --format '{{.Names}} {{.Status}}'`: their "Up" time is older than the backend's).
 
+
+## LA. Live-audit hardening (2026-12-20, branch fix/live-audit-hardening)
+
+Local, run 2026-12-20 (results in docs/features/k4-rate-limiting.md, k2-swagger-production.md, k5-frontend-security-headers.md,
+content-key-access-gaps.md, frontend-ux-audit-fixes.md):
+
+- [x] **LA.1.1** `./mvnw test -Dtest='RateLimitFilterTest,ClientIpResolverTest,SecurityAndErrorFormatTest'`: under limit,
+      over limit 429 + Retry-After + ApiError, window reset, per-IP and per-user isolation, one RATE_LIMITED audit row per window
+- [x] **LA.1.2** `./mvnw test -Dtest='ForwardedClientIpIntegrationTest*'`: login limit is per forwarded client behind the trusted
+      proxy, and rotating X-Forwarded-For from an untrusted peer does not escape it (11 tests)
+- [x] **LA.1.3** live: 7 bad logins -> `401 x5, 429 x2`, `Retry-After` present, one `RATE_LIMITED` audit row
+- [x] **LA.2.1** `Defaults.swaggerAndApiDocsAreOffByDefault`: /v3/api-docs, /swagger-ui/index.html, /swagger-ui.html -> 404
+- [x] **LA.2.2** live with `dev` profile + `BLOCKEVIDENCE_API_DOCS_ENABLED=false`: the same 3 paths 404, the seeder still ran
+- [x] **LA.3.1** `npm run build` copies `dotlottie-player.wasm` into public/ and it is gitignored (`git check-ignore -v`)
+- [x] **LA.3.2** `npm run start` + Chrome: every dashboard page visited with a `securitypolicyviolation` listener -> `[]`;
+      the login form hydrates (proves `'unsafe-inline'` is enough, and `'self'` alone was proven not to be)
+- [x] **LA.3.3** the only .wasm request is `http://localhost:3000/dotlottie-player.wasm` (200); no CDN request
+- [x] **LA.4.1** `./mvnw test -Dtest='CaseServiceTest,EvidenceServiceTest'`: PROSECUTOR creator joins, ADMIN creator doesn't,
+      addMember re-wraps, disposal request wraps for every enabled JUDGE, refused request wraps nothing
+- [x] **LA.4.2** `./mvnw test -Dtest='EvidenceRegistrationIntegrationTest'`: the end-to-end key access path on real Postgres
+- [x] **LA.5.1** browser: NO_KEY item shows "You don't have access to this item's content" and Download is disabled
+- [x] **LA.5.2** browser: write buttons gated per role (analyst / prosecutor / judge), Transfer disabled for a non-custodian
+- [x] **LA.5.3** browser: wrong password -> "Invalid email or password."; backend stopped -> "Server unreachable, try again.";
+      autocomplete username / current-password
+- [x] **LA.5.4** browser: member and recipient dropdowns from `GET /api/users`, names in the team list; JSON has only id/name/role
+- [x] **LA.5.5** browser: toasts for verify, member add, disposal request and decision
+- [x] **LA.6** full `./mvnw test`: 327 tests, 0 failures, 0 errors, 1 skipped; `npm run build` succeeds; `npm run lint` 0 errors
+
+After deploy (owner runs these):
+
+- [ ] **LA.7.1** `curl -sI https://blockevidence.me/login` shows CSP, X-Frame-Options DENY, nosniff, Referrer-Policy,
+      Permissions-Policy, HSTS `max-age=63072000; includeSubDomains`, and CSP connect-src contains `https://api.blockevidence.me`
+- [ ] **LA.7.2** `curl -s -o /dev/null -w '%{http_code}' https://api.blockevidence.me/v3/api-docs` -> `404`
+- [ ] **LA.7.3** 6 bad logins to `https://api.blockevidence.me/api/auth/login` -> the 6th is `429` with Retry-After
+      (and 2 different client IPs get separate buckets, which proves Caddy's X-Forwarded-For is trusted)
+- [ ] **LA.7.4** signed in on blockevidence.me: the dashboard, evidence, cases and custody pages load, and the loading animation shows
+      (DevTools console: no "Refused to" lines)

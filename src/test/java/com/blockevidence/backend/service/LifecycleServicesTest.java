@@ -84,7 +84,7 @@ class LifecycleServicesTest {
         lenient().when(cases.findByCaseNumberIgnoreCase(anyString())).thenReturn(Optional.of(existingCase));
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(any())).thenReturn(List.of());
         return new EvidenceService(ledger, ipfs, new VerificationService(ipfs, clock), JsonMapper.builder().build(),
-                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, clock);
+                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users, clock);
     }
 
     /** Makes the repository know a user (as the receiver lookup needs). */

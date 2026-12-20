@@ -1,8 +1,12 @@
 package com.blockevidence.backend.security;
 
+import java.time.Clock;
 import java.util.List;
 
+import com.blockevidence.backend.audit.AuditService;
 import com.blockevidence.backend.config.CorsProperties;
+import com.blockevidence.backend.config.RateLimitProperties;
+import com.blockevidence.backend.exception.ApiErrorWriter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -36,7 +40,9 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
             ApiAuthenticationEntryPoint entryPoint, ApiAccessDeniedHandler accessDeniedHandler,
-            CorsConfigurationSource corsConfigurationSource) throws Exception {
+            CorsConfigurationSource corsConfigurationSource, RateLimitProperties rateLimitProperties, Clock clock,
+            ApiErrorWriter apiErrorWriter, AuditService auditService) throws Exception {
+        JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtService);
         http
                 // Frontend integration: the browser-based frontend is a separate origin (Next.js dev
                 // server), so its axios calls need CORS approval before Spring Security even sees them.
@@ -61,7 +67,11 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
-                .addFilterBefore(new JwtAuthenticationFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                // K4: after the JWT filter (so the per-user budget can see who is calling), before authorization
+                // (so requests that would be refused with 401/403 are still counted). See RateLimitFilter.
+                .addFilterAfter(new RateLimitFilter(rateLimitProperties, clock, apiErrorWriter, auditService),
+                        JwtAuthenticationFilter.class);
         return http.build();
     }
 

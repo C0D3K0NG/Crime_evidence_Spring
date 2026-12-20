@@ -7,6 +7,8 @@ import { Plus, Search, FileText, ArrowRight } from "lucide-react";
 import LottieLoader from "@/components/ui/LottieLoader";
 import { cn } from "@/lib/utils";
 import { useParams } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
+import { canRegisterOrUpdateEvidence } from "@/lib/permissions";
 
 // Matches com.blockevidence.backend.dto.EvidenceSearchResult exactly (GET /api/evidence/search) -
 // currentCustodian/createdBy are plain user-id strings on the real backend, not nested {fullName}
@@ -31,6 +33,7 @@ export default function EvidenceListPage() {
     const [searchTerm, setSearchTerm] = useState("");
     const [pagination, setPagination] = useState({ page: 0, totalPages: 1 });
     const params = useParams();
+    const { user } = useAuth();
     const userId = params.userId as string;
 
     useEffect(() => {
@@ -68,6 +71,8 @@ export default function EvidenceListPage() {
                         View and manage all evidence records.
                     </p>
                 </div>
+                {/* 5b: only roles that may register evidence (Permissions.REGISTER_OR_UPDATE_EVIDENCE). */}
+                {canRegisterOrUpdateEvidence(user?.role) && (
                 <Link
                     href={`/dashboard/${userId}/evidence/new`}
                     className="flex items-center justify-center bg-primary text-black px-6 py-2 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-all"
@@ -75,6 +80,7 @@ export default function EvidenceListPage() {
                     <Plus className="mr-2 h-4 w-4" />
                     Log New Item
                 </Link>
+                )}
             </div>
 
             <div className="flex items-center rounded-lg border border-border bg-card px-4 py-3 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary transition-all">

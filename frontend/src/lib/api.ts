@@ -101,10 +101,36 @@ export default api;
 export function logApiError(context: string, error: unknown): void {
     if (axios.isAxiosError(error)) {
         const status = error.response?.status ?? "no response";
-        const code = (error.response?.data as { code?: string } | undefined)?.code;
+        // K1's ApiError names its machine code `error` (ApiError.java); this read `code` before, which never existed.
+        const code = (error.response?.data as { error?: string } | undefined)?.error;
         const method = error.config?.method?.toUpperCase() ?? "";
         console.error(`${context}: ${method} ${error.config?.url ?? ""} -> ${status}${code ? ` ${code}` : ""}`);
     } else {
         console.error(`${context}: ${error instanceof Error ? error.message : String(error)}`);
     }
+}
+
+/**
+ * Live audit item 5 (toasts, login): the one human-readable message for a failed call. A request that got NO
+ * response (backend down, DNS, CORS refusal, offline) is a connectivity problem and must never be reported as the
+ * backend's verdict - the login page used to say "Invalid email or password" for that. Otherwise the backend's own
+ * K1 `message` is shown (it is written for users, e.g. the 429's "Try again in 40 seconds"), else `fallback`.
+ */
+export function apiErrorMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
+    if (axios.isAxiosError(error)) {
+        if (!error.response) {
+            return "Server unreachable, try again.";
+        }
+        const message = (error.response.data as { message?: string } | undefined)?.message;
+        return message || fallback;
+    }
+    return fallback;
+}
+
+/** Login: the only case where a 401 has a fixed meaning (wrong email or password, never "session expired"). */
+export function loginErrorMessage(error: unknown): string {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+        return "Invalid email or password.";
+    }
+    return apiErrorMessage(error, "Sign-in failed. Please try again.");
 }

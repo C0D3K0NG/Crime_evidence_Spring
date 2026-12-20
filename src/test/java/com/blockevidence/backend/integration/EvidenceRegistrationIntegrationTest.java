@@ -53,7 +53,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * database, real unique constraints/foreign keys actually enforced, and the real security filter chain actually
  * authenticating a real issued JWT - none of which a mocked-repository unit test exercises.
  */
-@SpringBootTest
+// K4: every MockMvc request comes from 127.0.0.1, and these tests log in more than the 5/min login budget allows.
+// The limiter itself is covered by RateLimitFilterTest and ForwardedClientIpIntegrationTest; here it is out of the way.
+@SpringBootTest(properties = "blockevidence.rate-limit.auth-requests-per-window=1000")
 @AutoConfigureMockMvc
 @Testcontainers
 @ActiveProfiles("memory-ledger")
@@ -162,6 +164,84 @@ class EvidenceRegistrationIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(caseEvidenceBody).contains(evidenceId);
+    }
+
+    /**
+     * Live audit 2026-12-20, items 4a/4b/5a/5d, end to end on real Postgres: who can decrypt what, and when.
+     * Each step is a real HTTP request through the real filter chain; the content-key rows are real
+     * {@code evidence_content_keys} rows written by the real ContentKeyService.
+     */
+    @Test
+    void contentKeyAccessFollowsCaseCreationTeamMembershipAndDisposalRequests() throws Exception {
+        String hash = passwordEncoder.encode("integration-test-password");
+        User prosecutor = users.save(new User("l2-prosecutor@example.org", hash, "L2 Prosecutor", "QA", Role.PROSECUTOR, clock.instant()));
+        User analyst = users.save(new User("l2-analyst@example.org", hash, "L2 Analyst", "QA", Role.FORENSIC_ANALYST, clock.instant()));
+        User judge = users.save(new User("l2-judge@example.org", hash, "L2 Judge", "QA", Role.JUDGE, clock.instant()));
+        userKeys.provision(prosecutor.getId());
+        userKeys.provision(analyst.getId());
+        userKeys.provision(judge.getId());
+        String prosecutorToken = login(prosecutor.getEmail());
+        String collectorToken = login(collector.getEmail());
+        String analystToken = login(analyst.getEmail());
+        String judgeToken = login(judge.getEmail());
+
+        // 4a: a PROSECUTOR creating the case joins its team.
+        String caseBody = mvc.perform(post("/api/cases").header("Authorization", "Bearer " + prosecutorToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("caseNumber", "L2-CASE-KEYS", "title", "key access",
+                                "leadOfficerId", collector.getId().toString()))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        var createdCase = json.readTree(caseBody);
+        String caseId = createdCase.path("id").asString();
+        assertThat(caseBody).contains(prosecutor.getId().toString());
+
+        MockMultipartFile metadataPart = new MockMultipartFile("metadata", "", "application/json",
+                "{\"caseId\":\"L2-CASE-KEYS\",\"type\":\"DIGITAL\",\"description\":\"L2 key test\"}".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile filePart = new MockMultipartFile("file", "f.txt", "text/plain", "bytes".getBytes(StandardCharsets.UTF_8));
+        String evidenceId = json.readTree(mvc.perform(multipart("/api/evidence").file(metadataPart).file(filePart)
+                        .header("Authorization", "Bearer " + collectorToken))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("evidenceId").asString();
+
+        // ... so they can read evidence registered on it afterwards.
+        assertThat(readAs(prosecutorToken, evidenceId).path("metadata").path("description").asString()).isEqualTo("L2 key test");
+
+        // 5a: an analyst off the team is told NO_KEY (not "storage unreachable"), and download stays 403.
+        var analystView = readAs(analystToken, evidenceId);
+        assertThat(analystView.path("metadataAvailable").asBoolean()).isFalse();
+        assertThat(analystView.path("metadataUnavailableReason").asString()).isEqualTo("NO_KEY");
+        mvc.perform(get("/api/evidence/" + evidenceId + "/file").header("Authorization", "Bearer " + analystToken))
+                .andExpect(status().isForbidden());
+
+        // 4b: adding them to the team re-wraps the key of the evidence already linked.
+        mvc.perform(post("/api/cases/" + caseId + "/members").header("Authorization", "Bearer " + prosecutorToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("userId", analyst.getId().toString(),
+                                "caseRole", "FORENSIC_ANALYST"))))
+                .andExpect(status().isOk());
+        assertThat(readAs(analystToken, evidenceId).path("metadataAvailable").asBoolean()).isTrue();
+
+        // 4b: a judge off the team cannot read it until a disposal is requested.
+        assertThat(readAs(judgeToken, evidenceId).path("metadataUnavailableReason").asString()).isEqualTo("NO_KEY");
+        mvc.perform(post("/api/evidence/" + evidenceId + "/disposal").header("Authorization", "Bearer " + prosecutorToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("expectedVersion", 1, "reason", "case closed"))))
+                .andExpect(status().isOk());
+        assertThat(readAs(judgeToken, evidenceId).path("metadata").path("description").asString()).isEqualTo("L2 key test");
+        mvc.perform(get("/api/evidence/" + evidenceId + "/file").header("Authorization", "Bearer " + judgeToken))
+                .andExpect(status().isOk());
+
+        // 5d: the user directory gives pickers id, name and role, and never an email.
+        String directory = mvc.perform(get("/api/users").header("Authorization", "Bearer " + analystToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(directory).contains(judge.getId().toString(), "L2 Judge", "JUDGE").doesNotContain("@example.org");
+        var first = json.readTree(directory).get(0);
+        assertThat(first.propertyNames()).containsExactlyInAnyOrder("id", "name", "role");
+        mvc.perform(get("/api/users")).andExpect(status().isUnauthorized());
+    }
+
+    tools.jackson.databind.JsonNode readAs(String token, String evidenceId) throws Exception {
+        return json.readTree(mvc.perform(get("/api/evidence/" + evidenceId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
     @Test

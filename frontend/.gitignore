@@ -47,3 +47,6 @@ next-env.d.ts
 /src/components/BlockEvidence_Progress_Report.pdf
 # Lint run output, not source
 lint_log*.txt
+
+# D-107: copied from node_modules on every build (scripts/copy-dotlottie-wasm.mjs); never commit it
+/public/dotlottie-player.wasm

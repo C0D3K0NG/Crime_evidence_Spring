@@ -1169,3 +1169,95 @@ rule). The landing page's inline nav/footer were extracted into `components/site
 reuses them instead of copying. Policy text states only what the code does (mapping in
 `docs/features/privacy-policy.md`); the contact address is one constant, `frontend/src/lib/site.ts`
 `PRIVACY_CONTACT_EMAIL`.
+
+## D-104 — K4 rate limiting: an in-app fixed-window filter, no library (2026-12-20)
+
+Live audit of blockevidence.me: 60 rapid requests and 15 failed logins were all accepted. Chosen: `security/RateLimitFilter`
+in the Spring Security chain right after `JwtAuthenticationFilter`, backed by `FixedWindowRateLimiter` (a
+`ConcurrentHashMap<key, immutable window>` updated with `compute`, the injected `Clock`). Each key's window starts at its
+first request, so there is no boundary burst at a wall-clock minute. Rejected: Bucket4j (FEATURE_LIST K4 names it; it is a
+new dependency, C-04, and the owner asked for none), a token bucket (smoother, but "window resets" is easier to test and
+explain), Caddy-level limiting (needs a third-party Caddy module and cannot see the JWT user), and the servlet-container
+level (no per-user key). Limits from `blockevidence.rate-limit.*`: login and refresh 5/min per client IP, all other
+`/api/**` 120/min per authenticated user, per IP when anonymous. In-memory per JVM, so a second backend instance would
+double each budget (same single-instance assumption as G3). `BLOCKEVIDENCE_RATE_LIMIT_ENABLED=false` is the off switch.
+
+## D-105 — K4 details: separate login/refresh buckets, one audit row per window, the proxy list shared with the valve (2026-12-20)
+
+(1) Login and refresh each get their own 5/min bucket per IP. Rejected: one shared "auth" bucket, because a normal user's
+refresh could then eat the budget of a re-login in the same minute. Brute force is still capped at 5 password guesses/min
+per IP. (2) One `RATE_LIMITED` audit row per key per window (the first refusal), not per refused request. Rejected: a row
+per 429, because an attacker could then use the limiter itself to fill `audit_log`. (3) The client IP comes from
+`ClientIpResolver`: X-Forwarded-For is read only when the TCP peer is a trusted proxy, right-most untrusted hop, and the
+list is the SAME `BLOCKEVIDENCE_TRUSTED_PROXIES` the RemoteIpValve uses (S-06), so the two cannot disagree. In production
+the valve has already rewritten remoteAddr, the resolver sees a non-proxy peer and uses it unchanged, so the header is
+never parsed twice. CIDR matching reuses Spring Security's `IpAddressMatcher` (already on the classpath). Header values
+that are not IP literals are never passed to it, because it would resolve a hostname via DNS. (4) Not limited: OPTIONS
+preflights (the browser sends them by itself) and paths outside `/api/` (deploy health checks, Swagger).
+
+## D-106 — K2 in production: Swagger and /v3/api-docs disabled, not ADMIN-gated; one env var decides (2026-12-20)
+
+Live audit: `/swagger-ui/index.html` and `/v3/api-docs` were public on api.blockevidence.me. Chosen: disabled by default
+(`springdoc.api-docs.enabled` and `springdoc.swagger-ui.enabled` = `${BLOCKEVIDENCE_API_DOCS_ENABLED:false}` in
+application.yml), `${BLOCKEVIDENCE_API_DOCS_ENABLED:true}` in application-dev.yml for local work, and
+`BLOCKEVIDENCE_API_DOCS_ENABLED=false` pinned in docker-compose.prod.yml. The pin is needed because the server runs
+`SPRING_PROFILES_ACTIVE=dev` (DevUserSeeder is the only source of users, A4 unbuilt), so the dev default alone would
+re-enable it. The seeder is untouched. Rejected: keeping it on behind ADMIN. Swagger UI's static page and its fetch
+of `/v3/api-docs` carry no bearer token, so "ADMIN-only" would mean a broken UI unless a token is pasted into the page.
+It also keeps an attack surface (springdoc's own endpoints) that nobody uses in production, where the Postman
+collection already documents every call. Disabled = no springdoc handler at all (404). The old `.env.example` hint
+(`SPRINGDOC_*_ENABLED=false`) never reached the container, because compose passes only the variables it lists. It has been
+replaced.
+
+## D-107 — K5 frontend headers: CSP in next.config.ts headers(), `'unsafe-inline'` + `'wasm-unsafe-eval'` for scripts (proven), DotLottie WASM self-hosted (2026-12-20)
+
+Live audit: blockevidence.me sent only Vercel's default HSTS. Chosen: a static `headers()` block in `frontend/next.config.ts`
+for every route: CSP, X-Frame-Options DENY, nosniff, strict-origin-when-cross-origin, a Permissions-Policy with no
+camera/microphone/geolocation, and HSTS 2 years + includeSubDomains (no `preload`, a one-way list submission nobody asked
+for). connect-src is `'self'` plus the origin of the build-time `NEXT_PUBLIC_API_URL`. Started from `script-src 'self'`
+and loosened only on proof from a `next build`/`next start` browser run (TEST_CHECKLIST LA.3). (1) `'unsafe-inline'`: Next's
+App Router emits inline `self.__next_f.push(...)` bootstrap scripts that differ per page and per build, so hashes cannot
+cover them; with `'self'` alone the login form never hydrated. Rejected for now: a per-request nonce set in `proxy.ts`
+(the stronger option, which makes every static page render dynamically and needs a middleware). That is the follow-up if
+script XSS hardening becomes a priority. (2) `'wasm-unsafe-eval'`: `LottieLoader`'s DotLottie renderer is WebAssembly and
+the browser will not compile it otherwise. It permits WebAssembly compilation only, not `eval()`. (3) The renderer fetched
+its `.wasm` from cdn.jsdelivr.net/unpkg.com. Rejected: whitelisting two public CDNs for executable code. Chosen:
+`scripts/copy-dotlottie-wasm.mjs` runs as npm `prebuild` (also on Vercel), copies the .wasm shipped inside the installed
+package into `public/` (gitignored, so it always matches the JS version), and `setWasmUrl('/dotlottie-player.wasm')`.
+`'unsafe-eval'` is added only under `next dev`.
+
+## D-108 — Content-key access after the live audit: creator joins as PROSECUTOR (not ADMIN), any-holder re-wrap kept, JUDGEs wrapped on disposal request (2026-12-20)
+
+(a) `CaseService.create` adds a PROSECUTOR creator to the team as PROSECUTOR (unless they named themselves lead). An ADMIN
+creator is not added (owner decision 2026-12-20): ADMIN holds no evidence write permission, and a team seat would give ADMIN
+every content key of the case. (b) Adding a member already re-wrapped every linked item's key (F3, `reWrapForNewUser`).
+The audit's analyst had simply never been added. The owner chose to keep F3's any-holder recovery rather than "the acting
+user must hold the key", which would have stopped a key-less PROSECUTOR/ADMIN team manager from granting access. A
+regression test now pins it. (c) `EvidenceService.requestDisposal`, after the ledger accepted the request, wraps the key for
+every enabled JUDGE through the same `reWrapForNewUser` (best-effort, never throws, so a judge without a keypair cannot fail
+an already-recorded request). Chosen synchronous in the service over the G3 `EventProcessor` (where the transfer-receiver
+wrap lives): the judge can read the item as soon as the 200 returns, without waiting for event sync. Not revoked after
+the decision, because content already read cannot be un-read. The "no wrapped key -> not authorised to decrypt" rule is
+untouched: every unwrap still goes through `ContentKeyService.unwrap`.
+
+## D-109 — Frontend UX after the live audit: role-gated buttons from a copy of Permissions.java, a small in-house toast, metadataUnavailableReason (2026-12-20)
+
+(1) Write buttons are hidden by role using `frontend/src/lib/permissions.ts`, a hand copy of `Permissions.java`'s role
+sets. This reverses the earlier "show everything, let the server 403" choice, at the audit's request. It is UX only, and
+the server and chaincode still enforce. Rejected: an endpoint that returns the permission table (more API for six constants).
+Request Transfer is also disabled for a non-custodian (the chaincode's rule). The audit's "Edit" and "status change"
+buttons do not exist in the frontend (no UI was ever built for PUT /api/evidence/{id} or /status), so nothing was hidden
+there, and the case-title Edit is gated instead. (2) Toasts: `components/ui/Toast.tsx`, about 90 lines on the existing React
+context + framer-motion + lucide. A library (sonner, react-hot-toast) was rejected, since no new dependency was approved and
+none was needed. (3) `EvidenceResponse.metadataUnavailableReason` (NO_KEY / STORAGE_UNAVAILABLE / CONTENT_MISSING / UNREADABLE),
+an additive field, so `metadataAvailable` keeps its meaning for existing clients. Rejected: overloading
+`metadataAvailable` or returning 403 from GET, because ledger data must stay visible to every role (F1/I1).
+
+## D-110 — GET /api/users: id, name, role of enabled users, any authenticated role (2026-12-20)
+
+For the transfer-recipient / member / lead pickers and for showing names instead of UUIDs. Only three fields: email,
+department and the enabled flag are deliberately left out (F4, least personal data), and disabled accounts are excluded
+because the backend refuses them as receivers/members anyway. Any authenticated role may call it, like the evidence reads
+that already expose user ids. This is NOT A4: nothing creates, edits or disables an account. Rejected: per-picker filtered
+endpoints (e.g. "custody-capable users"), because the client filters the small list by role and the server re-validates
+every choice. Rejected: embedding names in every existing response, a wider change to several DTOs and the PDF report.

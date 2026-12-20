@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api, { logApiError } from "@/lib/api";
+import api, { apiErrorMessage, logApiError } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { canManageCases } from "@/lib/permissions";
+import { useUserDirectory } from "@/lib/users";
+import { useToast } from "@/components/ui/Toast";
+import UserSelect from "@/components/ui/UserSelect";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Pencil, Check, X, FileText, Users, UserPlus, UserMinus } from "lucide-react";
@@ -11,7 +16,7 @@ import { ArrowLeft, Loader2, Pencil, Check, X, FileText, Users, UserPlus, UserMi
 const CASE_ROLES = ["INVESTIGATOR", "FORENSIC_ANALYST", "PROSECUTOR", "OBSERVER"];
 
 // Matches com.blockevidence.backend.dto.CaseResponse exactly. members/createdBy/leadOfficerId are
-// plain user ids (no user-lookup endpoint, A4 was never built). No "crimeBoxes" - that concept has no
+// user ids; names come from GET /api/users (live audit 5d). No "crimeBoxes" - that concept has no
 // backend equivalent (Part B). Adding/removing members is wired separately (Part C).
 interface CaseDetail {
   id: string;
@@ -35,6 +40,10 @@ export default function CaseDetailPage() {
   const params = useParams();
   const userId = params.userId as string;
   const caseId = params.caseId as string;
+  const { user } = useAuth();
+  const toast = useToast();
+  const directory = useUserDirectory();
+  const canManage = canManageCases(user?.role);
 
   const [caseData, setCaseData] = useState<CaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,8 +64,8 @@ export default function CaseDetailPage() {
       .finally(() => setLoading(false));
   }, [caseId]);
 
-  // Case officer add/remove (E2, Part C). Role: ADMIN or PROSECUTOR (Permissions.MANAGE_CASES) - shown
-  // to every role and left to the backend to refuse, same principle as disposal decide.
+  // Case officer add/remove (E2, Part C). Role: ADMIN or PROSECUTOR (Permissions.MANAGE_CASES): the controls
+  // are shown only to those roles (5b); the backend still refuses anyone else.
   const [newMemberId, setNewMemberId] = useState("");
   const [newMemberRole, setNewMemberRole] = useState(CASE_ROLES[0]);
   const [memberActionLoading, setMemberActionLoading] = useState<string | null>(null);
@@ -72,10 +81,12 @@ export default function CaseDetailPage() {
         caseRole: newMemberRole,
       });
       setCaseData(r.data);
+      toast.success(`${directory.nameOf(newMemberId)} added to the team.`);
       setNewMemberId("");
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } };
-      setMemberError(err.response?.data?.message || "Failed to add member.");
+      const message = apiErrorMessage(error, "Failed to add member.");
+      setMemberError(message);
+      toast.error(message);
     } finally {
       setMemberActionLoading(null);
     }
@@ -88,9 +99,11 @@ export default function CaseDetailPage() {
     try {
       const r = await api.delete(`/api/cases/${caseId}/members/${targetUserId}`);
       setCaseData(r.data);
+      toast.success(`${directory.nameOf(targetUserId)} removed from the team.`);
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } };
-      setMemberError(err.response?.data?.message || "Failed to remove member.");
+      const message = apiErrorMessage(error, "Failed to remove member.");
+      setMemberError(message);
+      toast.error(message);
     } finally {
       setMemberActionLoading(null);
     }
@@ -108,9 +121,11 @@ export default function CaseDetailPage() {
       });
       setCaseData(prev => prev ? { ...prev, title: r.data.title, description: r.data.description } : null);
       setEditing(false);
+      toast.success("Case updated.");
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } };
-      setSaveError(err.response?.data?.message || "Failed to save.");
+      const message = apiErrorMessage(error, "Failed to save.");
+      setSaveError(message);
+      toast.error(message);
     }
     finally { setSaving(false); }
   };
@@ -152,8 +167,8 @@ export default function CaseDetailPage() {
                 </span>
               </div>
               {caseData.description && <p className="text-muted-foreground text-sm mt-1">{caseData.description}</p>}
-              <p className="text-xs text-muted-foreground mt-2 font-mono">
-                Lead officer: {caseData.leadOfficerId} · {new Date(caseData.createdAt).toLocaleDateString()}
+              <p className="text-xs text-muted-foreground mt-2" title={caseData.leadOfficerId}>
+                Lead officer: {directory.nameOf(caseData.leadOfficerId)} · {new Date(caseData.createdAt).toLocaleDateString()}
               </p>
             </>
           )}
@@ -166,7 +181,7 @@ export default function CaseDetailPage() {
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
               </button>
             </>
-          ) : (
+          ) : canManage && (
             <button onClick={() => setEditing(true)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground">
               <Pencil className="h-4 w-4" /> Edit
             </button>
@@ -182,10 +197,10 @@ export default function CaseDetailPage() {
         <div className="space-y-2">
           {caseData.members.map(m => (
             <div key={m.userId} className="flex items-center justify-between p-3 rounded-lg border border-border bg-background">
-              <span className="text-sm font-mono text-foreground">{m.userId}</span>
+              <span className="text-sm text-foreground" title={m.userId}>{directory.nameOf(m.userId)}</span>
               <div className="flex items-center gap-2">
                 <span className="text-xs px-2 py-0.5 rounded-full border border-border text-muted-foreground">{m.caseRole}</span>
-                {m.caseRole !== "LEAD_OFFICER" && (
+                {canManage && m.caseRole !== "LEAD_OFFICER" && (
                   <button
                     onClick={() => removeMember(m.userId)}
                     disabled={memberActionLoading === m.userId}
@@ -199,12 +214,17 @@ export default function CaseDetailPage() {
             </div>
           ))}
         </div>
+        {canManage && (<>
         <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-border">
-          <input
-            className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm"
-            placeholder="User ID (UUID) to add"
+          <UserSelect
+            ariaLabel="User to add"
+            users={directory.users}
+            loading={directory.loading}
             value={newMemberId}
-            onChange={e => setNewMemberId(e.target.value)}
+            onChange={setNewMemberId}
+            excludeIds={caseData.members.map(m => m.userId)}
+            placeholder="Choose a user to add"
+            className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm"
           />
           <select
             className="rounded-md border border-border bg-background px-3 py-2 text-sm"
@@ -227,6 +247,7 @@ export default function CaseDetailPage() {
           Role: ADMIN or PROSECUTOR. Adding/removing also re-wraps/revokes F2/F3 content-key access to
           every evidence item already linked to this case.
         </p>
+        </>)}
       </div>
 
       {/* Evidence linked to this case (E3) */}

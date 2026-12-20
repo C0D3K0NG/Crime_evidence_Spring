@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api, { logApiError } from "@/lib/api";
+import api, { apiErrorMessage, logApiError } from "@/lib/api";
+import { useToast } from "@/components/ui/Toast";
+import { useUserDirectory } from "@/lib/users";
 import Link from "next/link";
 import {
     ArrowRightLeft,
@@ -16,7 +18,7 @@ import { useParams } from "next/navigation";
 // Matches com.blockevidence.backend.dto.PendingTransferResponse exactly (GET /api/transfers/pending).
 // There is no separate "transfer id" - custody-transfer state lives on the evidence record itself
 // (one pending transfer at a time), so accept/reject are keyed by evidenceId + expectedVersion, not a
-// transfer id. fromUser is a plain user-id string (no user-lookup endpoint exists, A4 was never built).
+// transfer id. fromUser is a user-id string; its name comes from GET /api/users (live audit 5d).
 interface PendingTransfer {
     evidenceId: string;
     caseId: string;
@@ -39,6 +41,8 @@ export default function CustodyDashboardPage() {
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const params = useParams();
     const userId = params.userId as string;
+    const toast = useToast();
+    const directory = useUserDirectory();
 
     const fetchTransfers = async () => {
         try {
@@ -66,10 +70,13 @@ export default function CustodyDashboardPage() {
                 expectedVersion: transfer.version,
             });
             await fetchTransfers(); // Refresh list
-            setFeedback({ type: "success", message: `${transfer.caseId}: transfer accepted - custody has moved to you.` });
+            const done = `${transfer.caseId}: transfer accepted - custody has moved to you.`;
+            setFeedback({ type: "success", message: done });
+            toast.success(done);
         } catch (error: unknown) {
-            const err = error as { response?: { data?: { message?: string } } };
-            setFeedback({ type: "error", message: err.response?.data?.message || "Failed to accept transfer." });
+            const message = apiErrorMessage(error, "Failed to accept transfer.");
+            setFeedback({ type: "error", message });
+            toast.error(message);
         } finally {
             setActionLoading(null);
         }
@@ -86,10 +93,13 @@ export default function CustodyDashboardPage() {
             setRejectingId(null);
             setRejectNote("");
             await fetchTransfers();
-            setFeedback({ type: "success", message: `${transfer.caseId}: transfer rejected. Custody stays with the sender.` });
+            const done = `${transfer.caseId}: transfer rejected. Custody stays with the sender.`;
+            setFeedback({ type: "success", message: done });
+            toast.success(done);
         } catch (error: unknown) {
-            const err = error as { response?: { data?: { message?: string } } };
-            setFeedback({ type: "error", message: err.response?.data?.message || "Failed to reject transfer." });
+            const message = apiErrorMessage(error, "Failed to reject transfer.");
+            setFeedback({ type: "error", message });
+            toast.error(message);
         } finally {
             setActionLoading(null);
         }
@@ -154,7 +164,7 @@ export default function CustodyDashboardPage() {
 
                                 <div className="flex items-center gap-3 text-sm text-muted-foreground mb-4 bg-muted/50 p-2 rounded-md">
                                     <User className="h-4 w-4" />
-                                    <span className="font-mono text-xs">Sender: {transfer.fromUser}</span>
+                                    <span className="text-xs" title={transfer.fromUser}>Sender: {directory.nameOf(transfer.fromUser)}</span>
                                 </div>
 
                                 <p className="text-xs text-muted-foreground italic mb-4">&quot;{transfer.reason}&quot;</p>

@@ -30,7 +30,7 @@ These were considered, judged out of scope for the final-year deliverable, and a
 | Read access is not limited by case (A5 unscheduled): any authenticated role reads any evidence | OPEN | D-019, B3 write-up |
 | **EC2: the Fabric CAs keep test-network's bootstrap password `admin:adminpw`** (all three CAs) | OPEN, **accepted demo risk** (2026-12-14). The CA ports are published on 127.0.0.1 only (Docker default bind, D-092) and are not opened in the security group, so the password is reachable only from a root shell on the VM, which can read the CA keys anyway. Changing it would mean patching pinned fabric-samples files (D-097) | DECISIONS D-092, D-097; deploy/README.md 1.2 |
 | Upload type check trusts the client-declared content type; no content sniffing or malware scan | OPEN | D-026 |
-| No rate limiting (K4), no HTTPS/CORS/headers hardening (K5) | NOT BUILT (later phases) | FEATURE_LIST.md |
+| ~~No rate limiting (K4), no HTTPS/CORS/headers hardening (K5)~~ | **PARTLY RESOLVED 2026-12-20** (live audit, D-104/D-105/D-107): in-app fixed-window rate limiter (login/refresh 5/min per IP, API 120/min per user) and frontend security headers + CSP. Residuals in section E2 below | FEATURE_LIST.md, docs/features/k4-rate-limiting.md, docs/features/k5-frontend-security-headers.md |
 
 ## C. Integrity and operations gaps
 
@@ -42,7 +42,7 @@ Deployment readiness residuals (2026-12-14, docs/DEPLOYMENT_READINESS.md, docs/f
 | ~~Containerised backend -> real Fabric (fabric_test network, uid 10001 reading real 0640 keys) has never actually run~~ | **RESOLVED 2026-12-14 locally** (prod overlay from WSL on Docker Desktop: register, verify, custody transfer, per-user signing confirmed via qscc). Still to repeat on the Linux VM itself (DEPLOY-Q1) | TEST_CHECKLIST DR.8 |
 | Real client IPs verified only through Docker Desktop (gateway addresses), not from the internet on Linux | OPEN, check on the VM | TEST_CHECKLIST DR.3 |
 | 1536m backend limit / ~1.1 GB heap is a sizing guess, not a measurement next to Fabric | OPEN, `docker stats` at rehearsal | DEPLOYMENT_DESIGN 4.2 |
-| One shared seed password for every role, no login rate limiting | ACCEPTED for a demo (owner, Q2). Per-user passwords need A4, rate limiting needs K4 | DEPLOYMENT_READINESS S-05/S-10 |
+| One shared seed password for every role, ~~no login rate limiting~~ (rate limiting built 2026-12-20, D-104) | ACCEPTED for a demo (owner, Q2). Per-user passwords need A4, rate limiting needs K4 | DEPLOYMENT_READINESS S-05/S-10 |
 | ~~The progress-report PDF remains in public git history (`2678896`)~~ | **Rewritten locally 2026-12-14** (owner-approved `git filter-repo`); public until the owner force-pushes | ROLLBACK.md, TEST_CHECKLIST DR.9 |
 
 | Gap | Status | Detail |
@@ -88,8 +88,9 @@ H1-H4/A6 specifics, all found while building them:
 
 
 Phase 3 specifics, all found while building it:
-- **No user-lookup endpoint:** a client must already know a receiver's user id to start a custody transfer, and the custody timeline shows
-  ids, not names.
+- ~~**No user-lookup endpoint:** a client must already know a receiver's user id to start a custody transfer, and the custody timeline shows
+  ids, not names.~~ **RESOLVED 2026-12-20** (D-110): `GET /api/users` (id, name, role of enabled users) feeds dropdowns and name labels.
+  The API responses themselves still carry ids only; the PDF report (I1) still prints ids.
 - **Status changes are not restricted to the custodian:** COLLECTOR, FORENSIC_ANALYST and PROSECUTOR may each move any item along the
   legal line (D-040). Per-step or custodian-only rules are an owner decision.
 - **Pending transfers never expire.**
@@ -141,3 +142,24 @@ H1-H4/A6 (Phase 4 complete) - search/filter/pagination, dashboard aggregates, th
   deactivation-visibility demonstration the owner required (a real user deactivated mid-session, their still-valid
   token's request produces a distinct TOKEN_USED_AFTER_DEACTIVATION row, not an ordinary VIEW).
 - **Not verified at all:** section A above, the A2 residuals in section B, and everything in sections B-D marked OPEN or NOT BUILT.
+
+
+## E2. Live-audit hardening residuals (2026-12-20, branch fix/live-audit-hardening)
+
+- **Rate limiter is in-memory and per-instance** (D-104): counters reset on restart and are not shared between replicas. Fine for the
+  single backend container; a second instance would double the effective limit. Fixed window, so up to 2x the limit can pass
+  across a window boundary.
+- **The 5/min login limit applies to scripts too:** Newman/Postman runs and the `scripts/live/` scripts that log in all six roles in quick
+  succession from one IP will get 429 after the fifth login. Wait a minute, run them with `BLOCKEVIDENCE_RATE_LIMIT_AUTH` raised on a
+  test instance, or set `BLOCKEVIDENCE_RATE_LIMIT_ENABLED=false` there (never in production).
+- **Unauthenticated requests share a per-IP bucket;** users behind one NAT share the login bucket (5/min for the whole office).
+- **CSP allows `'unsafe-inline'` scripts** (D-107, proven necessary for Next's inline bootstrap). A nonce via `proxy.ts` would remove
+  it at the cost of fully dynamic rendering. `'wasm-unsafe-eval'` is allowed for the DotLottie renderer only.
+- **Judges' disposal keys** (D-108): only judges enabled at request time get a key; a judge enabled later cannot read a pending
+  item until another request. Keys are not revoked after the decision (content already read cannot be un-read).
+- **ADMIN creating a case is not on its team** (owner decision, D-108); an ADMIN who needs to read case content must be added
+  as a member explicitly, which is deliberate and audited.
+- **Frontend role gating is a hand copy of Permissions.java** (`frontend/src/lib/permissions.ts`): a change to one must be made to
+  the other. The server stays the source of truth, so a drift shows a button that gets a 403, never a bypass.
+- **No status-change or evidence-edit UI exists in the frontend** (PUT /api/evidence/{id}, /status): the audit's "Edit"/"status
+  change" buttons were not there to gate. They are API/Swagger-only operations.

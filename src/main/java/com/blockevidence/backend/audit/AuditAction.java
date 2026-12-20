@@ -11,5 +11,9 @@ public enum AuditAction {
     DOWNLOAD,
     ACCESS_DENIED,
     AUTH_FAILED,
-    TOKEN_USED_AFTER_DEACTIVATION
+    TOKEN_USED_AFTER_DEACTIVATION,
+    /** K4 (2026-12-20): a request refused with 429 by security.RateLimitFilter. Written once per client/user per
+     *  window, not once per refused request, so a flood cannot fill this table. Fits audit_log.action VARCHAR(40);
+     *  stored as the name (EnumType.STRING), so no migration. */
+    RATE_LIMITED
 }

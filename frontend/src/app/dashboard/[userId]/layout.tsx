@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { FingerprintLogo } from "@/components/ui/FingerprintLogo";
 import SiteFooter from "@/components/site/SiteFooter";
+import { ToastProvider } from "@/components/ui/Toast";
 
 export default function DashboardLayout({
     children,
@@ -63,6 +64,7 @@ export default function DashboardLayout({
     ];
 
     return (
+        <ToastProvider>
         <div className="flex h-screen overflow-hidden bg-background">
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -167,5 +169,6 @@ export default function DashboardLayout({
                 </main>
             </div>
         </div>
+        </ToastProvider>
     );
 }

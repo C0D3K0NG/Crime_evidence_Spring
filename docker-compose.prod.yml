@@ -97,6 +97,14 @@ services:
       # S-06: believe X-Forwarded-For/-Proto ONLY from the reverse proxy's fixed address on the edge network.
       SERVER_FORWARD_HEADERS_STRATEGY: native
       BLOCKEVIDENCE_TRUSTED_PROXIES: ${BLOCKEVIDENCE_TRUSTED_PROXIES:-172.30.0.10/32}
+      # D-106: Swagger UI + /v3/api-docs OFF on the public server, although SPRING_PROFILES_ACTIVE=dev (above) turns
+      # them on by default. Set BLOCKEVIDENCE_API_DOCS_ENABLED=true in .env only for a deliberate, temporary look.
+      BLOCKEVIDENCE_API_DOCS_ENABLED: ${BLOCKEVIDENCE_API_DOCS_ENABLED:-false}
+      # K4 / D-104: rate limiting (on by default in application.yml). Passed through so .env can tune it, or switch
+      # it off in an emergency (ROLLBACK.md), without a rebuild. The limiter reads BLOCKEVIDENCE_TRUSTED_PROXIES too.
+      BLOCKEVIDENCE_RATE_LIMIT_ENABLED: ${BLOCKEVIDENCE_RATE_LIMIT_ENABLED:-true}
+      BLOCKEVIDENCE_RATE_LIMIT_AUTH: ${BLOCKEVIDENCE_RATE_LIMIT_AUTH:-5}
+      BLOCKEVIDENCE_RATE_LIMIT_API: ${BLOCKEVIDENCE_RATE_LIMIT_API:-120}
     volumes:
       # D-02: read-only - the app only ever reads identities; enroll_users.sh writes the wallet from the host.
       # Long syntax with create_host_path: false - the short form silently CREATES a missing (empty, root-owned)

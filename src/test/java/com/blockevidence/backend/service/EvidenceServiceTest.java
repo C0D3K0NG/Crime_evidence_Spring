@@ -65,6 +65,7 @@ class EvidenceServiceTest {
     final com.blockevidence.backend.repository.CaseMemberRepository caseMembers =
             mock(com.blockevidence.backend.repository.CaseMemberRepository.class);
     final com.blockevidence.backend.notification.NotificationService notifications = mock(com.blockevidence.backend.notification.NotificationService.class);
+    final com.blockevidence.backend.repository.UserRepository users = mock(com.blockevidence.backend.repository.UserRepository.class);
     // F2/F3: a REAL content-key service (real RSA/AES), so register()/get()/update() actually encrypt and
     // decrypt - see FakeContentKeys. Declared before the test users so user() below can provision each one.
     final com.blockevidence.backend.crypto.UserKeyService userKeys = FakeContentKeys.userKeyService(clock);
@@ -100,7 +101,7 @@ class EvidenceServiceTest {
                         com.blockevidence.backend.domain.CaseRole.OBSERVER, collector.userId(), clock.instant()));
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(existingCase.getId())).thenReturn(members);
         return new EvidenceService(l, ipfs, new VerificationService(ipfs, clock), json, upload, cases, caseLinks,
-                caseMembers, notifications, contentKeys, clock);
+                caseMembers, notifications, contentKeys, users, clock);
     }
 
     static final byte[] CONTENT = "the seized phone image, byte for byte".getBytes(StandardCharsets.UTF_8);
@@ -489,5 +490,70 @@ class EvidenceServiceTest {
 
         assertThat(r.disposal().state()).isEqualTo("NONE");
         assertThat(r.status()).isEqualTo(EvidenceStatus.COLLECTED);
+    }
+
+    // ------------------------------------------------- live audit 2026-12-20: items 4b and 5a
+
+    /** A persisted-looking User with this id, as UserRepository would return it. */
+    com.blockevidence.backend.model.User entity(AuthenticatedUser u) {
+        var e = new com.blockevidence.backend.model.User(u.email(), "h", "N", "D", u.role(), clock.instant());
+        ReflectionTestUtils.setField(e, "id", u.userId());
+        ReflectionTestUtils.setField(e, "enabled", true);
+        return e;
+    }
+
+    @Test
+    void requestingDisposalWrapsTheContentKeyForEveryEnabledJudgeSoTheyCanReadWhatTheyDecide() {
+        EvidenceResponse v1 = registerDigital();
+        AuthenticatedUser offCaseJudge = user(Role.JUDGE);                   // not on the case team
+        AuthenticatedUser judgeWithoutKeyPair = new AuthenticatedUser(UUID.randomUUID(), "j3@example.org", Role.JUDGE);
+        AuthenticatedUser auditor = user(Role.AUDITOR);
+        when(users.findByRoleAndEnabledTrue(Role.JUDGE)).thenReturn(
+                List.of(entity(offCaseJudge), entity(judgeWithoutKeyPair), entity(judge)));
+        EvidenceResponse before = service.get(v1.evidenceId(), false, offCaseJudge);
+        assertThat(before.metadataAvailable()).isFalse();
+        assertThat(before.metadataUnavailableReason()).isEqualTo(EvidenceResponse.MetadataUnavailableReason.NO_KEY);
+
+        // A judge with no provisioned keypair cannot fail the request: the ledger already accepted it.
+        service.requestDisposal(v1.evidenceId(), new DisposalRequestBody(1, "Case closed"), prosecutor);
+
+        EvidenceResponse after = service.get(v1.evidenceId(), false, offCaseJudge);
+        assertThat(after.metadataAvailable()).isTrue();
+        assertThat(after.metadataUnavailableReason()).isNull();
+        assertThat(after.metadata().description()).isEqualTo("Phone image");
+        assertThat(contentKeys.unwrap(v1.evidenceId(), judgeWithoutKeyPair.userId())).isEmpty();
+        // The no-key rule is unchanged for everyone else: an auditor still cannot read or download it.
+        assertThat(service.get(v1.evidenceId(), false, auditor).metadataUnavailableReason())
+                .isEqualTo(EvidenceResponse.MetadataUnavailableReason.NO_KEY);
+        assertThatThrownBy(() -> service.streamFile(v1.evidenceId(), auditor, d -> { },
+                java.io.OutputStream.nullOutputStream()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("KEY_NOT_AUTHORISED"));
+    }
+
+    @Test
+    void aRefusedDisposalRequestWrapsNothing() {
+        EvidenceResponse v1 = registerDigital();
+        AuthenticatedUser offCaseJudge = user(Role.JUDGE);
+        when(users.findByRoleAndEnabledTrue(Role.JUDGE)).thenReturn(List.of(entity(offCaseJudge)));
+
+        assertThatThrownBy(() -> service.requestDisposal(v1.evidenceId(), new DisposalRequestBody(99, "stale"), prosecutor))
+                .isInstanceOf(ApiException.class);
+        assertThat(contentKeys.unwrap(v1.evidenceId(), offCaseJudge.userId())).isEmpty();
+    }
+
+    @Test
+    void theUnavailableReasonSeparatesNoKeyFromStorageTrouble() {
+        EvidenceResponse v1 = registerDigital();
+        ipfs.down = true;
+        EvidenceResponse down = service.get(v1.evidenceId(), false, collector);
+        assertThat(down.metadataAvailable()).isFalse();
+        assertThat(down.metadataUnavailableReason()).isEqualTo(EvidenceResponse.MetadataUnavailableReason.STORAGE_UNAVAILABLE);
+        // a caller without a key is told NO_KEY even while storage is down: the key check comes first, no IPFS read
+        assertThat(service.get(v1.evidenceId(), false, user(Role.AUDITOR)).metadataUnavailableReason())
+                .isEqualTo(EvidenceResponse.MetadataUnavailableReason.NO_KEY);
+        ipfs.down = false;
+        ipfs.store.remove(v1.metadataCid());
+        assertThat(service.get(v1.evidenceId(), false, collector).metadataUnavailableReason())
+                .isEqualTo(EvidenceResponse.MetadataUnavailableReason.CONTENT_MISSING);
     }
 }

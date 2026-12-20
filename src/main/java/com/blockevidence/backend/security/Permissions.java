@@ -20,6 +20,9 @@ public final class Permissions {
     public static final String READ_EVIDENCE = "isAuthenticated()";
     /** A6: the audit log names users and IPs, so its own read access is narrower than evidence reads. */
     public static final String READ_AUDIT_LOG = "hasAnyRole('ADMIN', 'AUDITOR')";
+    /** Live audit item 5d: GET /api/users (id, name, role of enabled users) for the frontend's pickers. Any authenticated
+     *  role, like the evidence reads that already show user ids; the response carries no email or other account data. */
+    public static final String LIST_USERS = "isAuthenticated()";
 
     private Permissions() {
     }
