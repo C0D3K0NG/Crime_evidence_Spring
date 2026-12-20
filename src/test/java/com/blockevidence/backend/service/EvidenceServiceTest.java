@@ -101,7 +101,7 @@ class EvidenceServiceTest {
                         com.blockevidence.backend.domain.CaseRole.OBSERVER, collector.userId(), clock.instant()));
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(existingCase.getId())).thenReturn(members);
         return new EvidenceService(l, ipfs, new VerificationService(ipfs, clock), json, upload, cases, caseLinks,
-                caseMembers, notifications, contentKeys, users, clock);
+                caseMembers, notifications, contentKeys, users, TestAccess.permissive(l), clock);
     }
 
     static final byte[] CONTENT = "the seized phone image, byte for byte".getBytes(StandardCharsets.UTF_8);
@@ -164,8 +164,8 @@ class EvidenceServiceTest {
         assertThat(r.fileCid()).isNull();
         assertThat(r.fileSha256()).isNull();
         assertThat(r.metadata().file()).isNull();
-        assertThat(service.verify(r.evidenceId()).file()).isNull();
-        assertThat(service.verify(r.evidenceId()).status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(service.verify(r.evidenceId(), collector).file()).isNull();
+        assertThat(service.verify(r.evidenceId(), collector).status()).isEqualTo(VerificationStatus.VERIFIED);
     }
 
     @Test
@@ -238,7 +238,7 @@ class EvidenceServiceTest {
 
         assertThat(ipfs.pins).contains(existing.fileCid());                   // still pinned
         assertThat(ipfs.unpinned).doesNotContain(existing.fileCid());
-        assertThat(service.verify(existing.evidenceId()).status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(service.verify(existing.evidenceId(), collector).status()).isEqualTo(VerificationStatus.VERIFIED);
     }
 
     @Test
@@ -260,7 +260,7 @@ class EvidenceServiceTest {
     void verifyReportsVerifiedForUntouchedContent() {
         EvidenceResponse r = registerDigital();
 
-        VerificationResponse v = service.verify(r.evidenceId());
+        VerificationResponse v = service.verify(r.evidenceId(), collector);
 
         assertThat(v.status()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(v.file().result()).isEqualTo(VerificationStatus.VERIFIED);
@@ -276,7 +276,7 @@ class EvidenceServiceTest {
         corrupted[0] ^= 0x01;                                                   // flip one bit
         ipfs.corrupt(r.fileCid(), corrupted);
 
-        VerificationResponse v = service.verify(r.evidenceId());
+        VerificationResponse v = service.verify(r.evidenceId(), collector);
 
         assertThat(v.status()).isEqualTo(VerificationStatus.TAMPERED);
         assertThat(v.file().result()).isEqualTo(VerificationStatus.TAMPERED);
@@ -293,7 +293,7 @@ class EvidenceServiceTest {
         EvidenceResponse r = registerDigital();
         ipfs.corrupt(r.metadataCid(), "{\"description\":\"forged\"}".getBytes(StandardCharsets.UTF_8));
 
-        VerificationResponse v = service.verify(r.evidenceId());
+        VerificationResponse v = service.verify(r.evidenceId(), collector);
 
         assertThat(v.status()).isEqualTo(VerificationStatus.TAMPERED);
         assertThat(v.metadata().result()).isEqualTo(VerificationStatus.TAMPERED);
@@ -305,7 +305,7 @@ class EvidenceServiceTest {
         EvidenceResponse r = registerDigital();
         ipfs.lose(r.fileCid());
 
-        VerificationResponse v = service.verify(r.evidenceId());
+        VerificationResponse v = service.verify(r.evidenceId(), collector);
 
         assertThat(v.status()).isEqualTo(VerificationStatus.NOT_FOUND);
         assertThat(v.file().result()).isEqualTo(VerificationStatus.NOT_FOUND);
@@ -318,7 +318,7 @@ class EvidenceServiceTest {
         ipfs.lose(r.fileCid());
         ipfs.corrupt(r.metadataCid(), "x".getBytes(StandardCharsets.UTF_8));
 
-        assertThat(service.verify(r.evidenceId()).status()).isEqualTo(VerificationStatus.TAMPERED);
+        assertThat(service.verify(r.evidenceId(), collector).status()).isEqualTo(VerificationStatus.TAMPERED);
     }
 
     @Test
@@ -326,12 +326,12 @@ class EvidenceServiceTest {
         EvidenceResponse r = registerDigital();
         ipfs.down = true;
 
-        assertThatThrownBy(() -> service.verify(r.evidenceId())).isInstanceOf(StorageUnavailableException.class);
+        assertThatThrownBy(() -> service.verify(r.evidenceId(), collector)).isInstanceOf(StorageUnavailableException.class);
     }
 
     @Test
     void verifyForUnknownEvidenceIs404() {
-        assertThatThrownBy(() -> service.verify("EV-" + UUID.randomUUID()))
+        assertThatThrownBy(() -> service.verify("EV-" + UUID.randomUUID(), collector))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
     }
 
@@ -442,7 +442,7 @@ class EvidenceServiceTest {
         service.update(v1.evidenceId(), new UpdateEvidenceRequest(1, "typo", "fixed", null, null), analyst);
         service.requestDisposal(v1.evidenceId(), new DisposalRequestBody(2, "case closed"), prosecutor);
 
-        var h = service.history(v1.evidenceId());
+        var h = service.history(v1.evidenceId(), collector);
 
         assertThat(h).extracting(e -> e.version()).containsExactly(1, 2, 3);
         assertThat(h).extracting(e -> e.action()).containsExactly("CREATED", "METADATA_UPDATED", "DISPOSAL_REQUESTED");
@@ -474,7 +474,7 @@ class EvidenceServiceTest {
 
         // The record stays on the ledger, stays readable, and its content still verifies.
         assertThat(service.get(v1.evidenceId(), true, collector).verification().status()).isEqualTo(VerificationStatus.VERIFIED);
-        assertThat(service.history(v1.evidenceId())).hasSize(3);
+        assertThat(service.history(v1.evidenceId(), collector)).hasSize(3);
         assertThat(ipfs.pins).as("disposal does not unpin anything").contains(v1.fileCid(), v1.metadataCid());
 
         assertThatThrownBy(() -> service.update(v1.evidenceId(), new UpdateEvidenceRequest(3, "r", "x", null, null), collector))

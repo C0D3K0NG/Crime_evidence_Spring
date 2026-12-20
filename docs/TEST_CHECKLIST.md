@@ -3199,3 +3199,11 @@ After deploy (owner runs these):
       (and 2 different client IPs get separate buckets, which proves Caddy's X-Forwarded-For is trusted)
 - [ ] **LA.7.4** signed in on blockevidence.me: the dashboard, evidence, cases and custody pages load, and the loading animation shows
       (DevTools console: no "Refused to" lines)
+
+## SR. Security review 2 (2026-12-20, branch fix/security-review-2)
+
+- [x] **SR.1** `./mvnw test -Dtest='EvidenceAccessServiceTest,CaseScopedReadIntegrationTest,LifecycleServicesTest'`: role x scope matrix on every read endpoint, 404 + ACCESS_DENIED, scoped lists (30 + 1 + 12 pass)
+- [x] **SR.2** `./mvnw test -Dtest='IntegritySweepServiceTest,IntegritySweepIntegrationTest,HttpIpfsClientTest'`: a tampered file alerts AUDITOR + ADMIN, drift is re-synced, orphans are reported and never unpinned, the advisory lock excludes a second run, health and the admin endpoint work (10 + 1 + 14 pass)
+- [x] **SR.4** `./mvnw test -Dtest='CaddyForwardedForIntegrationTest,ForwardedClientIpIntegrationTest*'`: 14 pass; the mutation that makes Caddy append the header fails 3/3
+- [x] **SR.6** full `./mvnw test`: 375 tests, 0 failures, 0 errors, 1 skipped, BUILD SUCCESS; frontend `tsc` clean, `npm run lint` 0 errors (9 warnings), `npm run build` succeeds
+- [ ] **SR.7** (owner, after deploy) `curl -s https://api.blockevidence.me/actuator/health` with an ADMIN token shows `integritySweep`; a non-member analyst gets 404 on another case's item

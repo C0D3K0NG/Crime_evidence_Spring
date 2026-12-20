@@ -100,8 +100,11 @@ public class CaseService {
     @Transactional(readOnly = true)
     public List<EvidenceResponse> evidence(UUID caseId, AuthenticatedUser user) {
         load(caseId);
+        // A5 (D-111): only the linked items the caller may see; a non-member sees the case but none of its evidence
+        // unless they registered, hold, are receiving or hold a key for an item.
         return evidenceLinks.findByCaseIdOrderByLinkedAtAsc(caseId).stream()
-                .map(link -> evidenceService.get(link.getEvidenceId(), false, user)).toList();
+                .map(link -> evidenceService.findReadable(link.getEvidenceId(), user))
+                .flatMap(java.util.Optional::stream).toList();
     }
 
     @Transactional

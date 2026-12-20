@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-20 (b) — SECURITY REVIEW 2 (branch fix/security-review-2, D-111..D-114, TEST_CHECKLIST SR)
+- **Did:** A5 case-scoped reads (one EvidenceAccessService, 404 + ACCESS_DENIED, scoped lists/dashboard/activity/notifications), C5 integrity sweep (6h, advisory lock, TAMPER_ALERT, forced re-sync, orphan report, health + GET /api/admin/integrity), Caddy XFF test, THREAT_MODEL.md + Secrets Manager proposal.
+- **Left:** owner merges to main and deploys (SR.7 after). Item 3: owner chose to keep key rotation as a documented gap (D-114). Item 5: Secrets Manager deferred, THREAT_MODEL.md §5 is the plan.
+- **Broken:** nothing known. Nothing pushed or deployed; Fabric and the chaincode untouched. Local tag `pre-security-review-2` = f77f22c.
+- **Watch out for:** a PROSECUTOR/ANALYST off a case team now gets 404 on its items (add them to the team for demos); case metadata itself is still unscoped (KNOWN_GAPS E3).
+
 ## 2026-12-20 — FIX: live-audit hardening (branch fix/live-audit-hardening, D-104..D-110, TEST_CHECKLIST LA)
 - **Did:** rate limiter (5/min login+refresh per IP, 120/min API per user, 429 + RATE_LIMITED audit), Swagger off unless BLOCKEVIDENCE_API_DOCS_ENABLED, frontend CSP + headers (DotLottie wasm self-hosted), creator/judge content-key access, NO_KEY reason, role-gated buttons, user dropdowns via GET /api/users, toasts; 327 tests green.
 - **Left:** owner reviews/commits/pushes, then runs deploy/update.sh on the server and checks Vercel's NEXT_PUBLIC_API_URL; LA.7.1-7.4 after deploy. CSP nonce (drop 'unsafe-inline') is the next hardening step.

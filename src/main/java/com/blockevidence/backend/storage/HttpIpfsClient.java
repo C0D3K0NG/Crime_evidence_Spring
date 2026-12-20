@@ -160,6 +160,25 @@ public class HttpIpfsClient implements IpfsClient {
         }
     }
 
+    @Override
+    public java.util.Set<String> listPins() {
+        try {
+            // Kubo answers {"Keys": {"<cid>": {"Type": "recursive"}, ...}}. Only recursive pins: pin() creates those,
+            // and direct/indirect entries are blocks inside them, not separately added content.
+            String response = transferClient.post().uri("/api/v0/pin/ls?type=recursive").retrieve().body(String.class);
+            java.util.Set<String> cids = new java.util.LinkedHashSet<>();
+            if (response != null && !response.isBlank()) {
+                jsonMapper.readTree(response).path("Keys").propertyNames().forEach(cids::add);
+            }
+            return cids;
+        } catch (ResourceAccessException e) {
+            throw new StorageUnavailableException("IPFS node not reachable while listing pins");
+        } catch (RestClientException | JacksonException e) {
+            log.warn("IPFS pin/ls failed: {}", e.getMessage());
+            throw new StorageUnavailableException("IPFS node failed to list its pins");
+        }
+    }
+
     /**
      * Kubo's RPC API accepts POST only (a GET is answered 405), so the liveness probe is a POST to
      * /api/v0/version. Any 2xx counts as reachable; a connection failure, timeout or error status

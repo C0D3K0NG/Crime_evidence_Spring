@@ -105,6 +105,9 @@ services:
       BLOCKEVIDENCE_RATE_LIMIT_ENABLED: ${BLOCKEVIDENCE_RATE_LIMIT_ENABLED:-true}
       BLOCKEVIDENCE_RATE_LIMIT_AUTH: ${BLOCKEVIDENCE_RATE_LIMIT_AUTH:-5}
       BLOCKEVIDENCE_RATE_LIMIT_API: ${BLOCKEVIDENCE_RATE_LIMIT_API:-120}
+      # C5 (D-112): scheduled integrity sweep; false stops it without a rebuild.
+      BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED:-true}
+      BLOCKEVIDENCE_INTEGRITY_SWEEP_INTERVAL: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INTERVAL:-6h}
     volumes:
       # D-02: read-only - the app only ever reads identities; enroll_users.sh writes the wallet from the host.
       # Long syntax with create_host_path: false - the short form silently CREATES a missing (empty, root-owned)

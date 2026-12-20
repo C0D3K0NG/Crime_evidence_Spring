@@ -15,5 +15,10 @@ public enum AuditAction {
     /** K4 (2026-12-20): a request refused with 429 by security.RateLimitFilter. Written once per client/user per
      *  window, not once per refused request, so a flood cannot fill this table. Fits audit_log.action VARCHAR(40);
      *  stored as the name (EnumType.STRING), so no migration. */
-    RATE_LIMITED
+    RATE_LIMITED,
+    /** C5 (security review 2): the scheduled integrity sweep found an item TAMPERED, its content NOT_FOUND, or a
+     *  read-model row with no ledger record. Written by the system (no user, no IP). */
+    INTEGRITY_ALERT,
+    /** C5: the sweep found the Postgres projection out of step with the ledger and rewrote it from the ledger. */
+    PROJECTION_RESYNCED
 }

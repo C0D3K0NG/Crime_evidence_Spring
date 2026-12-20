@@ -12,4 +12,6 @@ public interface CaseMemberRepository extends JpaRepository<CaseMember, UUID> {
     List<CaseMember> findByCaseIdOrderByAddedAtAsc(UUID caseId);
 
     Optional<CaseMember> findByCaseIdAndUserId(UUID caseId, UUID userId);
+
+    boolean existsByCaseIdAndUserId(UUID caseId, UUID userId);
 }

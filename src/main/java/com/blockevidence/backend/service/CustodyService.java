@@ -40,13 +40,20 @@ public class CustodyService {
     private final UserRepository users;
     private final EvidenceService evidenceService;
 
-    public CustodyService(LedgerService ledger, UserRepository users, EvidenceService evidenceService) {
+    private final EvidenceAccessService access;
+
+    public CustodyService(LedgerService ledger, UserRepository users, EvidenceService evidenceService,
+            EvidenceAccessService access) {
         this.ledger = ledger;
         this.users = users;
         this.evidenceService = evidenceService;
+        this.access = access;
     }
 
+    // A5 (D-111): each write checks scope first (before the receiver lookup, so an out-of-scope caller learns nothing),
+    // then answers with EvidenceService.afterWrite, which does not re-check (a rejecting receiver leaves scope).
     public EvidenceResponse initiate(String evidenceId, TransferRequest request, AuthenticatedUser sender) {
+        access.requireReadable(sender, evidenceId);
         User receiver = users.findById(request.toUserId()).filter(User::isEnabled).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "RECEIVER_NOT_FOUND", "The receiving user does not exist or is inactive"));
         if (!CAN_HOLD.contains(receiver.getRole())) {
@@ -55,22 +62,25 @@ public class CustodyService {
         }
         ledger.initiateTransfer(evidenceId, request.expectedVersion(), receiver.getId().toString(), receiver.getRole(),
                 request.reason(), request.notes(), actor(sender));
-        return evidenceService.get(evidenceId, false, sender);
+        return evidenceService.afterWrite(evidenceId, sender);
     }
 
     public EvidenceResponse accept(String evidenceId, TransferDecisionBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.acceptTransfer(evidenceId, body.expectedVersion(), body.note(), actor(user));
-        return evidenceService.get(evidenceId, false, user);
+        return evidenceService.afterWrite(evidenceId, user);
     }
 
     public EvidenceResponse reject(String evidenceId, TransferDecisionBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.rejectTransfer(evidenceId, body.expectedVersion(), body.note(), actor(user));
-        return evidenceService.get(evidenceId, false, user);
+        return evidenceService.afterWrite(evidenceId, user);
     }
 
     public EvidenceResponse cancel(String evidenceId, TransferDecisionBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.cancelTransfer(evidenceId, body.expectedVersion(), body.note(), actor(user));
-        return evidenceService.get(evidenceId, false, user);
+        return evidenceService.afterWrite(evidenceId, user);
     }
 
     /** D2: everything waiting for THIS user to respond. */
@@ -88,7 +98,8 @@ public class CustodyService {
      * D3: the custody timeline, built from the ledger's history. Only steps that concern custody are listed: the creation (custody
      * starts with the registrant) and every transfer initiation, acceptance, rejection and cancellation.
      */
-    public CustodyTimelineResponse timeline(String evidenceId) {
+    public CustodyTimelineResponse timeline(String evidenceId, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         List<LedgerHistoryEntry> history = ledger.getHistory(evidenceId);
         List<CustodyEvent> events = new ArrayList<>();
         for (LedgerHistoryEntry entry : history) {

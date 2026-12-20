@@ -1,5 +1,8 @@
 package com.blockevidence.backend.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.blockevidence.backend.security.AuthenticatedUser;
+import com.blockevidence.backend.service.EvidenceAccessService;
 import com.blockevidence.backend.dto.ActivityEntryResponse;
 import com.blockevidence.backend.dto.PageResponse;
 import com.blockevidence.backend.security.Permissions;
@@ -20,18 +23,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class ActivityController {
 
     private final ActivityService activityService;
+    private final EvidenceAccessService access;
 
-    public ActivityController(ActivityService activityService) {
+    public ActivityController(ActivityService activityService, EvidenceAccessService access) {
         this.activityService = activityService;
+        this.access = access;
     }
 
     @GetMapping
     @PreAuthorize(Permissions.READ_EVIDENCE)
-    @Operation(summary = "Recent activity", description = "Any authenticated role. Every ledger event, newest "
-            + "first; `caseId` narrows the result but is not an access restriction (A5 is not built - any "
-            + "authenticated user can already see every case's activity). `size` is capped at 200.")
+    @Operation(summary = "Recent activity", description = "Any authenticated role. Ledger events on items in the "
+            + "caller's A5 scope, newest first; `caseId` narrows the result further. `size` is capped at 200.")
     public PageResponse<ActivityEntryResponse> feed(@RequestParam(required = false) String caseId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return activityService.feed(caseId, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal AuthenticatedUser user) {
+        return activityService.feed(caseId, page, size, access.scopeFor(user));
     }
 }

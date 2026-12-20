@@ -91,12 +91,13 @@ public class EvidenceService {
     private final NotificationService notifications;
     private final ContentKeyService contentKeys;
     private final UserRepository users;
+    private final EvidenceAccessService access;
     private final Clock clock;
 
     public EvidenceService(LedgerService ledger, IpfsClient ipfs, VerificationService verification, JsonMapper json,
             UploadProperties upload, CaseFileRepository cases, CaseEvidenceLinkRepository caseLinks,
             CaseMemberRepository caseMembers, NotificationService notifications, ContentKeyService contentKeys,
-            UserRepository users, Clock clock) {
+            UserRepository users, EvidenceAccessService access, Clock clock) {
         this.ledger = ledger;
         this.ipfs = ipfs;
         this.verification = verification;
@@ -108,6 +109,7 @@ public class EvidenceService {
         this.notifications = notifications;
         this.contentKeys = contentKeys;
         this.users = users;
+        this.access = access;
         this.clock = clock;
     }
 
@@ -283,8 +285,12 @@ public class EvidenceService {
 
     // ------------------------------------------------------------------------------- B3, C3, versions
 
+    // A5 (D-111): every method below that takes an evidence id passes the record through access.requireReadable
+    // BEFORE doing anything else - an out-of-scope caller gets the same 404 as for a missing item (and an
+    // ACCESS_DENIED audit row), and an out-of-scope WRITE fails before the ledger or IPFS is touched.
+
     public EvidenceResponse get(String evidenceId, boolean verify, AuthenticatedUser user) {
-        LedgerEvidenceRecord record = load(evidenceId);
+        LedgerEvidenceRecord record = access.requireReadable(user, load(evidenceId));
         VerificationResponse result = verify ? verification.verify(record) : VerificationResponse.notChecked(evidenceId);
         alertIfTampered(record, result);
         return toResponse(record, result, user);
@@ -294,8 +300,18 @@ public class EvidenceService {
         if (!Cid.isValid(cid)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CID", "Not a valid content identifier");
         }
-        List<EvidenceResponse> found = ledger.findEvidenceIdsByCid(cid).stream()
-                .map(id -> get(id, false, user)).toList();
+        // A5: items outside the caller's scope are left out (and audited), never refused one by one - a 404 for the
+        // whole call when nothing visible remains, exactly as when no item references the CID.
+        List<EvidenceResponse> found = new java.util.ArrayList<>();
+        for (String id : ledger.findEvidenceIdsByCid(cid)) {
+            ledger.getEvidence(id).ifPresent(record -> {
+                if (access.canRead(user, record)) {
+                    found.add(toResponse(record, VerificationResponse.notChecked(id), user));
+                } else {
+                    access.denied(id);
+                }
+            });
+        }
         if (found.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "No evidence references this CID");
         }
@@ -304,6 +320,7 @@ public class EvidenceService {
 
     /** B4: any earlier version stays readable, with the metadata document that version pointed at. */
     public EvidenceResponse getVersion(String evidenceId, int version, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId); // scope is decided on the CURRENT record, not the old version's
         LedgerEvidenceRecord record = ledger.getHistory(evidenceId).stream()
                 .map(LedgerHistoryEntry::record)
                 .filter(r -> r.version() == version)
@@ -313,7 +330,8 @@ public class EvidenceService {
         return toResponse(record, VerificationResponse.notChecked(evidenceId), user);
     }
 
-    public List<HistoryEntryResponse> history(String evidenceId) {
+    public List<HistoryEntryResponse> history(String evidenceId, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         return ledger.getHistory(evidenceId).stream().map(entry -> {
             LedgerEvidenceRecord r = entry.record();
             return new HistoryEntryResponse(r.version(), entry.txId(), entry.timestamp(), r.lastAction().name(),
@@ -321,8 +339,8 @@ public class EvidenceService {
         }).toList();
     }
 
-    public VerificationResponse verify(String evidenceId) {
-        LedgerEvidenceRecord record = load(evidenceId);
+    public VerificationResponse verify(String evidenceId, AuthenticatedUser user) {
+        LedgerEvidenceRecord record = access.requireReadable(user, load(evidenceId));
         VerificationResponse result = verification.verify(record);
         alertIfTampered(record, result);
         return result;
@@ -339,7 +357,7 @@ public class EvidenceService {
     // ------------------------------------------------------------------------------------------ B4
 
     public EvidenceResponse update(String evidenceId, UpdateEvidenceRequest request, AuthenticatedUser user) {
-        LedgerEvidenceRecord current = load(evidenceId);
+        LedgerEvidenceRecord current = access.requireReadable(user, load(evidenceId));
         if (current.version() != request.expectedVersion()) {
             // Checked here too so a stale request fails before anything is written to IPFS.
             throw new LedgerException(LedgerErrorCode.VERSION_CONFLICT, "Expected version " + request.expectedVersion()
@@ -411,9 +429,10 @@ public class EvidenceService {
     // ------------------------------------------------------------------------------------------ B5
 
     public EvidenceResponse requestDisposal(String evidenceId, DisposalRequestBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.requestDisposal(evidenceId, body.expectedVersion(), body.reason(), actor(user));
         wrapForJudges(evidenceId);
-        return get(evidenceId, false, user);
+        return afterWrite(evidenceId, user);
     }
 
     /**
@@ -435,16 +454,33 @@ public class EvidenceService {
     }
 
     public EvidenceResponse approveDisposal(String evidenceId, DisposalDecisionBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.approveDisposal(evidenceId, body.expectedVersion(), body.note(), actor(user));
-        return get(evidenceId, false, user);
+        return afterWrite(evidenceId, user);
     }
 
     public EvidenceResponse rejectDisposal(String evidenceId, DisposalDecisionBody body, AuthenticatedUser user) {
+        access.requireReadable(user, evidenceId);
         ledger.rejectDisposal(evidenceId, body.expectedVersion(), body.note(), actor(user));
-        return get(evidenceId, false, user);
+        return afterWrite(evidenceId, user);
     }
 
     // ----------------------------------------------------------------------------------------- shared
+
+    /**
+     * The response to a write the caller was already allowed to make (scope checked BEFORE the ledger call). Not
+     * re-checked on purpose: some writes take the caller OUT of scope - a receiver who rejects a transfer is no longer
+     * its pending receiver - and answering a successful write with a 404 would be wrong.
+     */
+    EvidenceResponse afterWrite(String evidenceId, AuthenticatedUser user) {
+        return toResponse(load(evidenceId), VerificationResponse.notChecked(evidenceId), user);
+    }
+
+    /** A5 list filter (no audit row - leaving an item out of a list is not a refusal): the item if the caller may see it. */
+    public java.util.Optional<EvidenceResponse> findReadable(String evidenceId, AuthenticatedUser user) {
+        return ledger.getEvidence(evidenceId).filter(record -> access.canRead(user, record))
+                .map(record -> toResponse(record, VerificationResponse.notChecked(evidenceId), user));
+    }
 
     private LedgerEvidenceRecord load(String evidenceId) {
         return ledger.getEvidence(evidenceId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND",
@@ -528,7 +564,8 @@ public class EvidenceService {
      * gives file download the same ledger-hash integrity check {@code update()} already relies on, for free.
      */
     public void streamFile(String evidenceId, AuthenticatedUser user, Consumer<FileDescriptor> onDescriptor, OutputStream out) {
-        LedgerEvidenceRecord record = load(evidenceId);
+        // A5 before F2: out of scope is 404 (existence hidden); in scope but no key stays 403 KEY_NOT_AUTHORISED.
+        LedgerEvidenceRecord record = access.requireReadable(user, load(evidenceId));
         if (record.fileCid() == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "NO_FILE",
                     "Evidence " + evidenceId + " has no file (PHYSICAL evidence)");

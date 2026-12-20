@@ -1,5 +1,25 @@
 # Rollback
 
+## Security review 2 (A5 case-scoped reads, C5 integrity sweep, XFF test, threat model), written 2026-12-20 BEFORE the change
+
+**Revert target:** local tag `pre-security-review-2` (= `f77f22c`, the live-audit commit; branch `fix/security-review-2`
+starts there). `git switch fix/live-audit-hardening` or `git reset --hard pre-security-review-2` on this branch.
+**What changes:** a new `service/EvidenceAccessService` called by every evidence read AND write path (EvidenceService,
+CustodyService, StatusService, ReportService, CaseService.evidence, SearchService, DashboardService, ActivityService,
+NotificationService); controller signatures gain `@AuthenticationPrincipal`; new repository queries (no Flyway migration);
+a new `@Scheduled` integrity sweep (`integrity/` package) with a Postgres advisory lock, a health component and
+`GET /api/admin/integrity`; tamper alerts now also go to AUDITOR and ADMIN users. No chaincode, Fabric or dependency change.
+**Risky parts and how to undo each:**
+- A5 hides items from COLLECTOR / FORENSIC_ANALYST / PROSECUTOR outside their scope (404). If a demo flow breaks in production
+  and a code rollback is too slow: there is no runtime switch for A5 by design (a switch that disables an access rule is a
+  bypass). Roll back the backend image: on the server `git -C /opt/blockevidence/repo checkout <previous commit>` then
+  `sudo deploy/update.sh --no-pull`.
+- The sweep writes (projection re-sync, notifications, audit rows) but never touches IPFS pins or the ledger. Turn it off
+  without a rebuild: `BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED=false` in /opt/blockevidence/.env, then `sudo deploy/update.sh --no-pull`.
+  Rows it wrote: `audit_log` / `notifications` rows with type TAMPER_ALERT; nothing else to clean up.
+**Re-check after a rollback:** `./mvnw test` green; GET /api/evidence/search as each role returns the pre-A5 counts;
+`/actuator/health` UP without an `integritySweep` component.
+
 ## Live-audit hardening (rate limiting, Swagger off, frontend headers, content-key access, UX), written 2026-12-20 BEFORE the change
 
 **Revert target:** local tag `pre-audit-hardening` (= `e087b27`, branch `fix/live-audit-hardening` starts there). Changes:

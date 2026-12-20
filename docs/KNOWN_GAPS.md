@@ -163,3 +163,26 @@ H1-H4/A6 (Phase 4 complete) - search/filter/pagination, dashboard aggregates, th
   the other. The server stays the source of truth, so a drift shows a button that gets a 403, never a bypass.
 - **No status-change or evidence-edit UI exists in the frontend** (PUT /api/evidence/{id}, /status): the audit's "Edit"/"status
   change" buttons were not there to gate. They are API/Swagger-only operations.
+
+## E3. Security review 2 residuals (2026-12-20, branch fix/security-review-2)
+
+- **Case metadata is not scoped** (D-111): any role can list cases and open a case's title, lead and team. Only the evidence
+  inside is filtered (A5). Scoping cases is a follow-up.
+- **List scope follows the projection** (G3 lag, seconds): a just-registered or just-transferred item can be missing from
+  search, the dashboard or the activity feed until the event syncs. Per-item reads check the LEDGER, so they are never stale.
+- **A receiver who rejects a transfer keeps sight of the item**, because the F3 key wrapped at initiation is not revoked.
+  The key-holder clause is what keeps them in scope. This is existing behaviour; revoking that key is a separate decision.
+- **The scope is computed per request** (one UNION query plus one ledger call for pending transfers), with no cache. Fine
+  at project scale.
+- **Key rotation on member removal is NOT built** (D-114): it needs a chaincode change (file fields are immutable after
+  registration, and only COLLECTOR/FORENSIC_ANALYST may update). Removing a member deletes their wrapped keys, so they
+  cannot decrypt new reads, but **anything they already downloaded, or any content key they already extracted, cannot be
+  revoked by any design.** Rotation would only protect future versions.
+- **The integrity sweep sees only items Postgres knows about** (projection ∪ case links, D-112): a ledger record written
+  outside the app and never synced is not checked. The chaincode has no list-all query.
+- **The projection has no CID columns,** so the sweep's projection comparison covers status, custodian, version, case,
+  type and registrant. CIDs are checked against the ledger by the hash verification itself.
+- **Sweep alerts dedupe per process:** a restart re-alerts any still-tampered item once. The sweep reads every file in full
+  every 6h, which is fine at project scale (interval configurable).
+- **Server-held secrets** (C-08, C-10) are unchanged. The Secrets Manager move is proposed, not built
+  (docs/THREAT_MODEL.md §5).

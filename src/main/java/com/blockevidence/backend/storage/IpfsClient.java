@@ -38,4 +38,10 @@ public interface IpfsClient {
 
     /** Feeds the G4 health check. Must not throw and must return within the configured timeout. */
     boolean isReachable();
+
+    /**
+     * C5 (security review 2): every CID this node holds a RECURSIVE pin for (what {@link #pin} creates). Used only by
+     * the integrity sweep to REPORT pins no ledger record references; nothing unpins automatically (D-024).
+     */
+    java.util.Set<String> listPins();
 }

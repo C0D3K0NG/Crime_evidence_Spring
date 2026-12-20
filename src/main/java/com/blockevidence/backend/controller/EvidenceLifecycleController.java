@@ -116,7 +116,7 @@ public class EvidenceLifecycleController {
             + "ledger's full history, filtered to the events that concern custody specifically: creation "
             + "(custody starts with the registrant) and every transfer initiation/acceptance/rejection/"
             + "cancellation, each with its real ledger timestamp and transaction id.")
-    public CustodyTimelineResponse timeline(@PathVariable String id) {
-        return custodyService.timeline(id);
+    public CustodyTimelineResponse timeline(@PathVariable String id, @AuthenticationPrincipal AuthenticatedUser user) {
+        return custodyService.timeline(id, user);
     }
 }

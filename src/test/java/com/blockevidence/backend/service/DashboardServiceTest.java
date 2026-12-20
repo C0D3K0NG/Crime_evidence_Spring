@@ -44,7 +44,7 @@ class DashboardServiceTest {
         when(projections.countByCaseTop20()).thenReturn(List.of());
         when(activities.countByDaySince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of());
 
-        DashboardResponse dashboard = service.dashboard();
+        DashboardResponse dashboard = service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(dashboard.totalEvidence()).isEqualTo(100);
         assertThat(dashboard.byStatus()).containsEntry("COLLECTED", 91L).containsEntry("DISPOSED", 9L);
@@ -55,7 +55,7 @@ class DashboardServiceTest {
         stubEmptyCounts();
         when(activities.countByDaySince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of());
 
-        DashboardResponse dashboard = service.dashboard();
+        DashboardResponse dashboard = service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(dashboard.totalEvidence()).isZero();
         assertThat(dashboard.byStatus()).isEmpty();
@@ -69,7 +69,7 @@ class DashboardServiceTest {
         when(activities.countByDaySince(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.<Object[]>of(new Object[] { ts, 5L }));
 
-        DashboardResponse dashboard = service.dashboard();
+        DashboardResponse dashboard = service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(dashboard.activityByDay()).hasSize(1);
         assertThat(dashboard.activityByDay().get(0).date()).isEqualTo(LocalDate.of(2026, 3, 10));
@@ -83,7 +83,7 @@ class DashboardServiceTest {
         when(activities.countByDaySince(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.<Object[]>of(new Object[] { instant, 3L }));
 
-        DashboardResponse dashboard = service.dashboard();
+        DashboardResponse dashboard = service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(dashboard.activityByDay().get(0).date()).isEqualTo(LocalDate.of(2026, 3, 11));
     }
@@ -96,7 +96,7 @@ class DashboardServiceTest {
         when(activities.countByDaySince(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.<Object[]>of(new Object[] { java.sql.Date.valueOf("2026-03-12"), 7L }));
 
-        DashboardResponse dashboard = service.dashboard();
+        DashboardResponse dashboard = service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(dashboard.activityByDay().get(0).date()).isEqualTo(LocalDate.of(2026, 3, 12));
     }
@@ -107,7 +107,7 @@ class DashboardServiceTest {
         org.mockito.ArgumentCaptor<Instant> captor = org.mockito.ArgumentCaptor.forClass(Instant.class);
         when(activities.countByDaySince(captor.capture())).thenReturn(List.of());
 
-        service.dashboard();
+        service.dashboard(EvidenceAccessService.ReadScope.EVERYTHING);
 
         assertThat(captor.getValue()).isEqualTo(clock.instant().minus(30, java.time.temporal.ChronoUnit.DAYS));
     }

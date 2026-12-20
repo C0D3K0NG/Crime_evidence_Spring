@@ -205,12 +205,12 @@ class EvidenceRegistrationIntegrationTest {
         // ... so they can read evidence registered on it afterwards.
         assertThat(readAs(prosecutorToken, evidenceId).path("metadata").path("description").asString()).isEqualTo("L2 key test");
 
-        // 5a: an analyst off the team is told NO_KEY (not "storage unreachable"), and download stays 403.
-        var analystView = readAs(analystToken, evidenceId);
-        assertThat(analystView.path("metadataAvailable").asBoolean()).isFalse();
-        assertThat(analystView.path("metadataUnavailableReason").asString()).isEqualTo("NO_KEY");
+        // A5 (security review 2, D-111): an analyst off the team does not see the item at all - the same 404 as a
+        // missing one, for the record and for the file. (Before A5 they saw the ledger fields with NO_KEY.)
+        mvc.perform(get("/api/evidence/" + evidenceId).header("Authorization", "Bearer " + analystToken))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/api/evidence/" + evidenceId + "/file").header("Authorization", "Bearer " + analystToken))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
 
         // 4b: adding them to the team re-wraps the key of the evidence already linked.
         mvc.perform(post("/api/cases/" + caseId + "/members").header("Authorization", "Bearer " + prosecutorToken)
@@ -220,8 +220,13 @@ class EvidenceRegistrationIntegrationTest {
                 .andExpect(status().isOk());
         assertThat(readAs(analystToken, evidenceId).path("metadataAvailable").asBoolean()).isTrue();
 
-        // 4b: a judge off the team cannot read it until a disposal is requested.
-        assertThat(readAs(judgeToken, evidenceId).path("metadataUnavailableReason").asString()).isEqualTo("NO_KEY");
+        // 4b + 5a: a judge sees every item (A5 oversight role) but cannot read its content until a disposal is
+        // requested - told NO_KEY (not "storage unreachable"), and the download is 403, not 404.
+        var judgeView = readAs(judgeToken, evidenceId);
+        assertThat(judgeView.path("metadataAvailable").asBoolean()).isFalse();
+        assertThat(judgeView.path("metadataUnavailableReason").asString()).isEqualTo("NO_KEY");
+        mvc.perform(get("/api/evidence/" + evidenceId + "/file").header("Authorization", "Bearer " + judgeToken))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/evidence/" + evidenceId + "/disposal").header("Authorization", "Bearer " + prosecutorToken)
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("expectedVersion", 1, "reason", "case closed"))))

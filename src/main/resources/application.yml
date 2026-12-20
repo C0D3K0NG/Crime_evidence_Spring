@@ -105,6 +105,14 @@ blockevidence:
     # Same variable as server.tomcat.remoteip.internal-proxies above, so the limiter and the RemoteIpValve agree on
     # who the proxy is. IPs or CIDRs, comma-separated. X-Forwarded-For is read only when the TCP peer is one of these.
     trusted-proxies: ${BLOCKEVIDENCE_TRUSTED_PROXIES:}
+  integrity-sweep:
+    # C5 (security review 2, DECISIONS D-112): integrity/IntegritySweepService. Re-verifies every item against the
+    # ledger hash, repairs the Postgres projection from the ledger, REPORTS (never unpins) orphan IPFS pins. One
+    # instance at a time (Postgres advisory lock). Latest result: /actuator/health component integritySweep (details
+    # for ADMIN) and GET /api/admin/integrity. enabled=false stops it without a rebuild (ROLLBACK.md).
+    enabled: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED:true}
+    interval: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INTERVAL:6h}
+    initial-delay: ${BLOCKEVIDENCE_INTEGRITY_SWEEP_INITIAL_DELAY:10m}
   cors:
     # Frontend integration: the frontend/ Next.js dev server's origin. A comma-separated env value
     # binds to a list (Spring relaxed binding). Never "*" - see SecurityConfig's corsConfigurationSource.

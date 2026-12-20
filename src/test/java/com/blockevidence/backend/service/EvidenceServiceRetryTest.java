@@ -76,7 +76,8 @@ class EvidenceServiceRetryTest {
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(any())).thenReturn(List.of());
 
         service = new EvidenceService(ledger, ipfs, new VerificationService(ipfs, clock), JsonMapper.builder().build(),
-                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users, clock);
+                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users,
+                TestAccess.permissive(ledger), clock);
     }
 
     RegisterEvidenceRequest physicalRequest() {

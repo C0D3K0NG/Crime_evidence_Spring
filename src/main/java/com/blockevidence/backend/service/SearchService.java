@@ -28,9 +28,12 @@ public class SearchService {
         this.projections = projections;
     }
 
+    /** A5 (D-111): {@code scope} limits the result to what the caller may see; the filters only narrow it further. */
     public PageResponse<EvidenceSearchResult> search(String caseId, EvidenceStatus status, EvidenceType type,
-            String officer, Instant from, Instant to, String q, int page, int size, String sort) {
-        var spec = EvidenceProjectionSpecifications.filter(caseId, status, type, officer, from, to, q);
+            String officer, Instant from, Instant to, String q, int page, int size, String sort,
+            EvidenceAccessService.ReadScope scope) {
+        var spec = EvidenceProjectionSpecifications.filter(caseId, status, type, officer, from, to, q)
+                .and(EvidenceProjectionSpecifications.within(scope));
         Sort.Direction direction = sort != null && sort.startsWith("-") ? Sort.Direction.DESC : Sort.Direction.ASC;
         String property = sortProperty(sort);
         var pageable = PageRequest.of(page, Math.min(Math.max(size, 1), MAX_PAGE_SIZE), Sort.by(direction, property));

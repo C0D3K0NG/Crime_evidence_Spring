@@ -24,6 +24,9 @@ public final class Permissions {
      *  role, like the evidence reads that already show user ids; the response carries no email or other account data. */
     public static final String LIST_USERS = "isAuthenticated()";
 
+    /** C5 (security review 2): the integrity sweep report (orphan pins, tampered ids) - an operator view. */
+    public static final String VIEW_INTEGRITY_REPORT = "hasRole('ADMIN')";
+
     private Permissions() {
     }
 }

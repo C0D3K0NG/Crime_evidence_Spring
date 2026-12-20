@@ -75,8 +75,8 @@ class LifecycleServicesTest {
     final AuthenticatedUser auditor = user(Role.AUDITOR);
 
     final EvidenceService evidence = buildEvidenceService();
-    final StatusService status = new StatusService(ledger, evidence);
-    final CustodyService custody = new CustodyService(ledger, users, evidence);
+    final StatusService status = new StatusService(ledger, evidence, TestAccess.permissive(ledger));
+    final CustodyService custody = new CustodyService(ledger, users, evidence, TestAccess.permissive(ledger));
 
     EvidenceService buildEvidenceService() {
         CaseFile existingCase = new CaseFile("ANY-CASE", "t", null, UUID.randomUUID(), UUID.randomUUID(), clock.instant());
@@ -84,7 +84,8 @@ class LifecycleServicesTest {
         lenient().when(cases.findByCaseNumberIgnoreCase(anyString())).thenReturn(Optional.of(existingCase));
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(any())).thenReturn(List.of());
         return new EvidenceService(ledger, ipfs, new VerificationService(ipfs, clock), JsonMapper.builder().build(),
-                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users, clock);
+                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users,
+                TestAccess.permissive(ledger), clock);
     }
 
     /** Makes the repository know a user (as the receiver lookup needs). */
@@ -179,6 +180,33 @@ class LifecycleServicesTest {
         assertThat(custody.pendingFor(analyst)).isEmpty();
     }
 
+    /**
+     * A5 (D-111): with the REAL access rule, a receiver who is in scope only as the pending receiver may reject, and the
+     * reject answers with the record (EvidenceService.afterWrite) even though rejecting takes them out of scope; their
+     * next read is the 404. Uses an access service whose repositories know of no membership or key for anyone.
+     */
+    @Test
+    void aReceiverInScopeOnlyAsPendingReceiverCanRejectAndThenLosesSight() {
+        var keyRows = mock(com.blockevidence.backend.crypto.EvidenceContentKeyRepository.class);
+        var strict = new EvidenceAccessService(ledger, caseLinks, caseMembers, keyRows,
+                mock(com.blockevidence.backend.sync.EvidenceProjectionRepository.class),
+                mock(com.blockevidence.backend.audit.AuditService.class));
+        var strictCustody = new CustodyService(ledger, users, evidence, strict);
+        known(analyst, true);
+        EvidenceResponse e = registered();
+        strictCustody.initiate(e.evidenceId(), to(analyst, 1), collector);
+        assertThat(strict.canRead(analyst, ledger.getEvidence(e.evidenceId()).orElseThrow())).isTrue();
+
+        EvidenceResponse rejected = strictCustody.reject(e.evidenceId(),
+                new com.blockevidence.backend.dto.TransferDecisionBody(2, "not mine"), analyst);
+
+        assertThat(rejected.currentCustodian()).isEqualTo(collector.userId().toString());
+        assertThatThrownBy(() -> strictCustody.timeline(e.evidenceId(), analyst)).isInstanceOfSatisfying(ApiException.class,
+                x -> assertThat(x.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> strictCustody.timeline(e.evidenceId(), prosecutor)).as("a stranger never saw it")
+                .isInstanceOfSatisfying(ApiException.class, x -> assertThat(x.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
     @Test
     void rejectAndCancelLeaveCustodyWithTheSender() {
         known(analyst, true);
@@ -233,7 +261,7 @@ class LifecycleServicesTest {
         custody.accept(e.evidenceId(), new TransferDecisionBody(3, "received intact"), analyst);                       // v4
         custody.initiate(e.evidenceId(), to(prosecutor, 4), analyst);                                                  // v5 (pending)
 
-        CustodyTimelineResponse t = custody.timeline(e.evidenceId());
+        CustodyTimelineResponse t = custody.timeline(e.evidenceId(), collector);
 
         assertThat(t.currentCustodian()).isEqualTo(analyst.userId().toString());
         assertThat(t.pendingTransfer()).isNotNull();
@@ -256,7 +284,7 @@ class LifecycleServicesTest {
     @Test
     void aFreshItemsTimelineIsJustItsRegistrant() {
         EvidenceResponse e = registered();
-        CustodyTimelineResponse t = custody.timeline(e.evidenceId());
+        CustodyTimelineResponse t = custody.timeline(e.evidenceId(), collector);
 
         assertThat(t.events()).hasSize(1);
         assertThat(t.events().get(0).type()).isEqualTo("CUSTODY_STARTED");
@@ -266,8 +294,11 @@ class LifecycleServicesTest {
 
     @Test
     void timelineOfAnUnknownItemIs404() {
-        assertThatThrownBy(() -> custody.timeline("EV-" + UUID.randomUUID()))
-                .isInstanceOfSatisfying(LedgerException.class, x -> assertThat(x.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        // A5: the scope check loads the record first, so a missing item is now the access service's 404 (the same
+        // body as an out-of-scope one) rather than the ledger history read's.
+        assertThatThrownBy(() -> custody.timeline("EV-" + UUID.randomUUID(), collector))
+                .isInstanceOfSatisfying(com.blockevidence.backend.exception.ApiException.class,
+                        x -> assertThat(x.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(StandardCharsets.UTF_8).isNotNull();
     }
 }

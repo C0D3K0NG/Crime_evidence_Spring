@@ -185,7 +185,8 @@ class CaseServiceTest {
         assertThat(service.evidence(c.id(), admin)).isEmpty();
 
         linked.add(new CaseEvidenceLink(c.id(), "EV-1", admin.userId(), clock.instant()));
-        when(evidenceService.get("EV-1", false, admin)).thenReturn(sampleEvidence("EV-1"));
+        // A5: the case's evidence list goes through findReadable (scope filter, no 404 per item).
+        when(evidenceService.findReadable("EV-1", admin)).thenReturn(java.util.Optional.of(sampleEvidence("EV-1")));
 
         assertThat(service.get(c.id()).evidenceIds()).containsExactly("EV-1");
         assertThat(service.evidence(c.id(), admin)).extracting(EvidenceResponse::evidenceId).containsExactly("EV-1");

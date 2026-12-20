@@ -36,7 +36,8 @@ class SearchServiceTest {
     void search(int page, int size, String sort) {
         when(projections.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(java.util.List.of()));
-        service.search(null, null, null, null, null, null, null, page, size, sort);
+        service.search(null, null, null, null, null, null, null, page, size, sort,
+                EvidenceAccessService.ReadScope.EVERYTHING);
     }
 
     @Test
