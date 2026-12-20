@@ -7,7 +7,6 @@ import java.util.List;
 
 import com.blockevidence.backend.dto.ComponentCheck;
 import com.blockevidence.backend.dto.VerificationResponse;
-import com.blockevidence.backend.exception.ApiException;
 import com.blockevidence.backend.ledger.LedgerEvidenceRecord;
 import com.blockevidence.backend.ledger.LedgerHistoryEntry;
 import com.blockevidence.backend.ledger.LedgerService;
@@ -23,7 +22,6 @@ import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
@@ -55,15 +53,18 @@ public class ReportService {
     private final VerificationService verification;
     private final Clock clock;
 
-    public ReportService(LedgerService ledger, VerificationService verification, Clock clock) {
+    private final EvidenceAccessService access;
+
+    public ReportService(LedgerService ledger, VerificationService verification, EvidenceAccessService access, Clock clock) {
         this.ledger = ledger;
         this.verification = verification;
+        this.access = access;
         this.clock = clock;
     }
 
     public byte[] generateChainOfCustodyReport(String evidenceId, AuthenticatedUser requestedBy) {
-        LedgerEvidenceRecord record = ledger.getEvidence(evidenceId).orElseThrow(() -> new ApiException(
-                HttpStatus.NOT_FOUND, "NOT_FOUND", "Evidence " + evidenceId + " does not exist"));
+        // A5 (D-111): a report is a read like any other - same scope, same 404 for out of scope.
+        LedgerEvidenceRecord record = access.requireReadable(requestedBy, evidenceId);
         List<LedgerHistoryEntry> history = ledger.getHistory(evidenceId);
         VerificationResponse result = verification.verify(record);
 

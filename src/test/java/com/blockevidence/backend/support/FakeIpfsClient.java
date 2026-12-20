@@ -67,6 +67,12 @@ public class FakeIpfsClient implements IpfsClient {
     }
 
     @Override
+    public java.util.Set<String> listPins() {
+        checkUp();
+        return new java.util.LinkedHashSet<>(pins);
+    }
+
+    @Override
     public boolean isReachable() {
         return !down;
     }

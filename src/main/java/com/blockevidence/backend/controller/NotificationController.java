@@ -1,5 +1,6 @@
 package com.blockevidence.backend.controller;
 
+import com.blockevidence.backend.service.EvidenceAccessService;
 import java.util.UUID;
 
 import com.blockevidence.backend.dto.NotificationResponse;
@@ -32,8 +33,11 @@ public class NotificationController {
 
     private final NotificationService notificationService;
 
-    public NotificationController(NotificationService notificationService) {
+    private final EvidenceAccessService access;
+
+    public NotificationController(NotificationService notificationService, EvidenceAccessService access) {
         this.notificationService = notificationService;
+        this.access = access;
     }
 
     @GetMapping
@@ -43,7 +47,7 @@ public class NotificationController {
             + "event, and the current custodian on a tamper alert (the moment a verify() call finds TAMPERED).")
     public PageResponse<NotificationResponse> list(@AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        var result = notificationService.list(user.userId(), page, size);
+        var result = notificationService.list(user.userId(), access.scopeFor(user), page, size);
         return new PageResponse<>(result.items().stream().map(NotificationController::toResponse).toList(),
                 result.page(), result.size(), result.totalElements(), result.totalPages());
     }

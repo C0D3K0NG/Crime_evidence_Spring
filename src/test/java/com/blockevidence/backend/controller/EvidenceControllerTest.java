@@ -75,6 +75,7 @@ class EvidenceControllerTest {
     @MockitoBean com.blockevidence.backend.audit.AuditService auditService;
     @MockitoBean com.blockevidence.backend.service.SearchService searchService;
     @MockitoBean com.blockevidence.backend.service.ReportService reportService;
+    @MockitoBean com.blockevidence.backend.service.EvidenceAccessService evidenceAccessService;
 
     static final String ID = "EV-3f2b7c1e-9a4d-4b8e-8c11-0a1b2c3d4e5f";
     final UUID userId = UUID.randomUUID();
@@ -150,7 +151,7 @@ class EvidenceControllerTest {
 
     @Test
     void everyRoleCanRead() throws Exception {
-        when(evidenceService.verify(ID)).thenReturn(VerificationResponse.notChecked(ID));
+        when(evidenceService.verify(eq(ID), any())).thenReturn(VerificationResponse.notChecked(ID));
         for (Role role : Role.values()) {
             for (String path : List.of("", "/history", "/verify", "/versions/1")) {
                 mvc.perform(get("/api/evidence/" + ID + path).header("Authorization", bearer(role)))
@@ -263,12 +264,12 @@ class EvidenceControllerTest {
                 .andExpect(jsonPath("$.error").value("VERSION_CONFLICT"))
                 .andExpect(jsonPath("$.message").value("Expected version 1 but at 2"));
 
-        when(evidenceService.verify(ID)).thenThrow(new StorageUnavailableException("IPFS node not reachable"));
+        when(evidenceService.verify(eq(ID), any())).thenThrow(new StorageUnavailableException("IPFS node not reachable"));
         mvc.perform(get("/api/evidence/" + ID + "/verify").header("Authorization", bearer(Role.ADMIN)))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value("STORAGE_UNAVAILABLE"));
 
-        when(evidenceService.history(ID)).thenThrow(new LedgerException(LedgerErrorCode.EVIDENCE_NOT_FOUND, "nope"));
+        when(evidenceService.history(eq(ID), any())).thenThrow(new LedgerException(LedgerErrorCode.EVIDENCE_NOT_FOUND, "nope"));
         mvc.perform(get("/api/evidence/" + ID + "/history").header("Authorization", bearer(Role.ADMIN)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("EVIDENCE_NOT_FOUND"));

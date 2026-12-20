@@ -1,5 +1,8 @@
 package com.blockevidence.backend.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.blockevidence.backend.security.AuthenticatedUser;
+import com.blockevidence.backend.service.EvidenceAccessService;
 import com.blockevidence.backend.dto.DashboardResponse;
 import com.blockevidence.backend.security.Permissions;
 import com.blockevidence.backend.service.DashboardService;
@@ -18,16 +21,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class DashboardController {
 
     private final DashboardService dashboardService;
+    private final EvidenceAccessService access;
 
-    public DashboardController(DashboardService dashboardService) {
+    public DashboardController(DashboardService dashboardService, EvidenceAccessService access) {
         this.dashboardService = dashboardService;
+        this.access = access;
     }
 
     @GetMapping
     @PreAuthorize(Permissions.READ_EVIDENCE)
-    @Operation(summary = "Dashboard summary", description = "Any authenticated role. No personal data beyond "
-            + "the opaque user ids already exposed elsewhere in the API.")
-    public DashboardResponse dashboard() {
-        return dashboardService.dashboard();
+    @Operation(summary = "Dashboard summary", description = "Any authenticated role, counted over the caller's A5 "
+            + "scope only (AUDITOR/JUDGE/ADMIN: everything; others: their cases, items they registered, hold, are "
+            + "receiving or hold a key for). No personal data beyond the opaque user ids already exposed elsewhere.")
+    public DashboardResponse dashboard(@AuthenticationPrincipal AuthenticatedUser user) {
+        return dashboardService.dashboard(access.scopeFor(user));
     }
 }

@@ -1,5 +1,6 @@
 package com.blockevidence.backend.notification;
 
+import com.blockevidence.backend.service.EvidenceAccessService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -73,10 +74,26 @@ public class NotificationService {
         }
     }
 
+    /** A5 (D-111): filtered to {@code scope}, the same scope every other evidence read uses. */
+    /** C5: an integrity-sweep alert to each given user (the sweep passes every enabled AUDITOR and ADMIN). Never
+     *  throws: an alert that cannot be stored is logged, and the sweep's audit row and report still record it. */
+    @Transactional
+    public void notifyIntegrityAlert(String evidenceId, String caseId, String message, java.util.Collection<UUID> recipients) {
+        for (UUID recipient : recipients) {
+            try {
+                save(recipient, NotificationType.TAMPER_ALERT, evidenceId, caseId, message);
+            } catch (RuntimeException e) {
+                log.warn("Could not store an integrity alert for {} on {}: {}", recipient, evidenceId, e.toString());
+            }
+        }
+    }
+
     @Transactional(readOnly = true)
-    public PageResponse<Notification> list(UUID userId, int page, int size) {
-        var result = notifications.findByUserIdOrderByCreatedAtDesc(userId,
-                PageRequest.of(page, Math.min(Math.max(size, 1), 200)));
+    public PageResponse<Notification> list(UUID userId, EvidenceAccessService.ReadScope scope, int page, int size) {
+        var pageable = PageRequest.of(page, Math.min(Math.max(size, 1), 200));
+        var result = scope.everything() ? notifications.findByUserIdOrderByCreatedAtDesc(userId, pageable)
+                : scope.isEmpty() ? notifications.findForUserWithoutEvidence(userId, pageable)
+                : notifications.findForUserWithin(userId, scope.idList(), pageable);
         return PageResponse.of(result);
     }
 

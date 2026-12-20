@@ -44,7 +44,7 @@ class ReportServiceTest {
     final FakeIpfsClient ipfs = new FakeIpfsClient();
     final InMemoryLedgerService ledger = new InMemoryLedgerService(clock);
     final VerificationService verification = new VerificationService(ipfs, clock);
-    final ReportService service = new ReportService(ledger, verification, clock);
+    final ReportService service = new ReportService(ledger, verification, TestAccess.permissive(ledger), clock);
 
     final UUID collectorId = UUID.randomUUID();
     final UUID analystId = UUID.randomUUID();

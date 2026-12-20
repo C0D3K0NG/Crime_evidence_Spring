@@ -68,6 +68,12 @@ public class AuditService {
         recordDenied(action, resource, detail, currentIp());
     }
 
+    /** C5: an event raised by the system itself (the integrity sweep), not by a request: no user, no IP. */
+    @Transactional
+    public void recordSystem(AuditAction action, String resource, String detail) {
+        save(null, null, action, resource, detail, null);
+    }
+
     private void save(UUID userId, String email, AuditAction action, String resource, String detail, String ip) {
         repository.save(new AuditLog(UUID.randomUUID(), userId, email, action, resource, ip, detail, clock.instant()));
     }

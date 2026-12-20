@@ -1,5 +1,6 @@
 package com.blockevidence.backend.controller;
 
+import com.blockevidence.backend.service.EvidenceAccessService;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
@@ -67,9 +68,11 @@ public class EvidenceController {
     private final AuditService audit;
     private final SearchService searchService;
     private final ReportService reportService;
+    private final EvidenceAccessService access;
 
     public EvidenceController(EvidenceService evidenceService, AuditService audit, SearchService searchService,
-            ReportService reportService) {
+            ReportService reportService, EvidenceAccessService access) {
+        this.access = access;
         this.evidenceService = evidenceService;
         this.audit = audit;
         this.searchService = searchService;
@@ -90,8 +93,8 @@ public class EvidenceController {
             @RequestParam(required = false) String officer, @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to, @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String sort) {
-        return searchService.search(caseId, status, type, officer, from, to, q, page, size, sort);
+            @RequestParam(required = false) String sort, @AuthenticationPrincipal AuthenticatedUser user) {
+        return searchService.search(caseId, status, type, officer, from, to, q, page, size, sort, access.scopeFor(user));
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -166,8 +169,8 @@ public class EvidenceController {
     @Operation(summary = "Full ledger history", description = "Any authenticated role (C3). Every committed "
             + "version, oldest first, with each one's real Fabric transaction id, ledger timestamp, action, "
             + "acting user/role and reason - ledger-native fields only, no content decryption involved.")
-    public List<HistoryEntryResponse> history(@PathVariable String id) {
-        return evidenceService.history(id);
+    public List<HistoryEntryResponse> history(@PathVariable String id, @AuthenticationPrincipal AuthenticatedUser user) {
+        return evidenceService.history(id, user);
     }
 
     @GetMapping("/" + ID + "/verify")
@@ -180,8 +183,8 @@ public class EvidenceController {
             Auditor who was never wrapped in for this item's content can still prove it has not been tampered \
             with - the same property the chain-of-custody report (below) relies on. Always audited as a \
             DOWNLOAD (A6): the actual bytes are fetched.""")
-    public VerificationResponse verify(@PathVariable String id) {
-        VerificationResponse response = evidenceService.verify(id);
+    public VerificationResponse verify(@PathVariable String id, @AuthenticationPrincipal AuthenticatedUser user) {
+        VerificationResponse response = evidenceService.verify(id, user);
         audit.recordAccess(id, true);
         return response;
     }

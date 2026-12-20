@@ -1261,3 +1261,83 @@ because the backend refuses them as receivers/members anyway. Any authenticated 
 that already expose user ids. This is NOT A4: nothing creates, edits or disables an account. Rejected: per-picker filtered
 endpoints (e.g. "custody-capable users"), because the client filters the small list by role and the server re-validates
 every choice. Rejected: embedding names in every existing response, a wider change to several DTOs and the PDF report.
+
+## D-111 — A5 case-scoped reads: one EvidenceAccessService check, 404 + ACCESS_DENIED, oversight roles see all, writes guarded too (2026-12-20)
+
+Security review 2, item 1 (BOLA). The rule lives in one place, `service/EvidenceAccessService`. A user can read an item if
+any of these holds:
+- they are AUDITOR, JUDGE or ADMIN (ADMIN still never gets content: its content-key rules are unchanged);
+- they are the registrant or the current custodian (both read from the LEDGER record);
+- they are the receiver of a PENDING transfer;
+- they are a member of the item's case;
+- they hold a wrapped content key for it.
+
+Every per-item service method calls `requireReadable` before doing anything. Lists filter with `scopeFor(user)`, a set of
+ids built from one native UNION over case_members/case_evidence, the projection's registrant/custodian columns and
+evidence_content_keys, plus the ledger's pending-transfer index. Out of scope gives the SAME 404 body as a missing id,
+plus an ACCESS_DENIED audit row (which cannot turn the 404 into a 500).
+
+**Rejected:**
+- 403: it confirms the id exists.
+- A Spring Security `@PostAuthorize`: it would run after the ledger and IPFS work, and it cannot filter pages.
+- Per-controller checks: copy-paste, which is how BOLA happens.
+
+**Chosen beyond the brief:** the writes (status, update, transfer, disposal) are guarded by the same check. An analyst
+cannot change the status of an item they could not read. After a write the response is built without a re-check
+(`afterWrite`), because a receiver who rejects leaves scope at that moment.
+
+**Accepted:** case metadata (GET /api/cases, /api/cases/{id}) stays visible to all roles. Only the evidence inside is
+filtered. Scoping cases themselves is a separate change, listed in KNOWN_GAPS.
+
+## D-112 — C5 integrity sweep: in-process @Scheduled + pg_try_advisory_lock, report-only orphans, forced projection re-sync, UP-with-details health (2026-12-20)
+
+Security review 2, item 2.
+- **The check:** `integrity/IntegritySweepService` runs every 6h (fixedDelay, first run 10m after start). Per item it
+  re-runs VerificationService, the same check GET /verify runs.
+- **Repair:** it rewrites a projection row that differs from the ledger with `forceResync`, an upsert WITHOUT the G3
+  version guard (an edited row may claim a higher version than the ledger).
+- **Orphans:** it lists recursive IPFS pins that no ledger version references. Only `pin/ls` is called, never `pin/rm`
+  (D-024 safety). The list is computed only when every item's history was read, so an outage cannot make live content
+  look orphaned.
+- **Which items:** the item set is projection ids ∪ case-link ids. The chaincode has no list-all query, and adding one is
+  out of scope (no chaincode changes).
+- **Single instance:** `pg_try_advisory_lock` on one pooled connection, released in finally (a session lock, so a crashed
+  holder releases on disconnect). Rejected: ShedLock, a new dependency, and the lock is about 30 lines.
+- **Alerts:** TAMPER_ALERT notifications to every enabled AUDITOR and ADMIN, plus an INTEGRITY_ALERT audit row, deduped per
+  item+problem in memory so a 6-hourly sweep does not page every run. They re-arm when the item verifies again.
+- **Health:** the `integritySweep` component is UP with details (ADMIN only) even after tampering, because DOWN would fail
+  deploy/health-check.sh over a data finding. It is UNKNOWN before the first run.
+- **Off switches:** off in tests via `src/test/resources/config/application.properties`; in production via
+  `BLOCKEVIDENCE_INTEGRITY_SWEEP_ENABLED=false`.
+
+## D-113 — X-Forwarded-For: prove the proxy side with the real Caddyfile in the pinned Caddy image; no config change (2026-12-20)
+
+Security review 2, item 9. The backend half (the header is believed only from the trusted-proxy TCP peer) was already
+tested in ForwardedClientIpIntegrationTest (FromAnUntrustedPeer, Defaults). The proxy half was a comment plus a manual
+check (DR.5).
+
+New `CaddyForwardedForIntegrationTest` (Testcontainers `GenericContainer`, already on the test classpath, no new
+dependency):
+- it runs `deploy/Caddyfile` byte-for-byte in the image tag read from docker-compose.prod.yml, in front of an echo
+  upstream aliased `backend`;
+- it asserts that a client-sent X-Forwarded-For or X-Forwarded-Proto is REPLACED by the real peer and scheme.
+
+A mutation that makes Caddy append the client's header (`header_up X-Forwarded-For "{http.request.header.X-Forwarded-For}, {remote_host}"`)
+fails all 3 tests. Neither side was wrong, so no config changed. Rejected: a unit test over the Caddyfile text, which
+cannot prove Caddy's runtime behaviour.
+
+## D-114 — Key rotation on member removal: NOT built, it needs a chaincode change (2026-12-20)
+
+Security review 2, item 3. The owner said to stop if a chaincode change is needed, and it is.
+1. The ledger records the CIPHERTEXT file CID and SHA-256 (F2). A re-encrypted file has a new CID and hash, but the
+   chaincode's UpdateEvidence changes only metadataCid/metadataSha256 and "cannot touch the file fields".
+2. UpdateEvidence is allowed only for COLLECTOR and FORENSIC_ANALYST, while member removal is done by PROSECUTOR or ADMIN.
+   Writing the version under another user's identity would break C-05/C-08 attribution.
+
+Rejected workaround: rotating the metadata key only. The file, which is the actual evidence, would stay under the old
+key, so the rotation would not mean what it says. The options are listed for the owner in
+`docs/features/security-review-2.md` §3. Nothing is implemented.
+
+**Owner decision (2026-12-20): option (c).** Rotation stays a documented gap (KNOWN_GAPS E3). There is no chaincode change
+and no metadata-only rotation. The item 5 Secrets Manager move is also deferred: no AWS SDK dependency is added, and
+`docs/THREAT_MODEL.md` §5 stays the plan.

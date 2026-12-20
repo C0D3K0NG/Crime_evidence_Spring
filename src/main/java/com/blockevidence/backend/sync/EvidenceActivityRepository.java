@@ -1,6 +1,7 @@
 package com.blockevidence.backend.sync;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,4 +47,14 @@ public interface EvidenceActivityRepository extends JpaRepository<EvidenceActivi
     @Query(value = "select date_trunc('day', ledger_at) as d, count(*) from evidence_activity "
             + "where ledger_at >= :since group by d order by d", nativeQuery = true)
     List<Object[]> countByDaySince(@Param("since") Instant since);
+
+    // A5 (D-111): the scoped forms. Never called with an empty collection (ReadScope.isEmpty() short-circuits).
+    @Query(value = "select date_trunc('day', ledger_at) as d, count(*) from evidence_activity "
+            + "where ledger_at >= :since and evidence_id in (:ids) group by d order by d", nativeQuery = true)
+    List<Object[]> countByDaySinceIn(@Param("since") Instant since, @Param("ids") Collection<String> ids);
+
+    Page<EvidenceActivity> findByEvidenceIdInOrderByLedgerAtDesc(Collection<String> ids, Pageable pageable);
+
+    Page<EvidenceActivity> findByCaseIdAndEvidenceIdInOrderByLedgerAtDesc(String caseId, Collection<String> ids,
+            Pageable pageable);
 }

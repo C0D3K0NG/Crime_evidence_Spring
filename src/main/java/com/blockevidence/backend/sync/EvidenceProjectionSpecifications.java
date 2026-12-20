@@ -1,5 +1,6 @@
 package com.blockevidence.backend.sync;
 
+import com.blockevidence.backend.service.EvidenceAccessService;
 import java.time.Instant;
 
 import com.blockevidence.backend.domain.EvidenceStatus;
@@ -12,6 +13,13 @@ import org.springframework.data.jpa.domain.Specification;
 public final class EvidenceProjectionSpecifications {
 
     private EvidenceProjectionSpecifications() {
+    }
+
+    /** A5 (D-111): everything, nothing (an always-false predicate, never an empty IN list), or exactly these ids. */
+    public static Specification<EvidenceProjection> within(EvidenceAccessService.ReadScope scope) {
+        return (root, query, cb) -> scope.everything() ? cb.conjunction()
+                : scope.isEmpty() ? cb.disjunction()
+                : root.get("evidenceId").in(scope.idList());
     }
 
     public static Specification<EvidenceProjection> filter(String caseId, EvidenceStatus status,

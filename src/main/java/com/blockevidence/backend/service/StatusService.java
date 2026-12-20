@@ -2,7 +2,6 @@ package com.blockevidence.backend.service;
 
 import com.blockevidence.backend.dto.EvidenceResponse;
 import com.blockevidence.backend.dto.StatusChangeRequest;
-import com.blockevidence.backend.exception.ApiException;
 import com.blockevidence.backend.ledger.LedgerActor;
 import com.blockevidence.backend.ledger.LedgerErrorCode;
 import com.blockevidence.backend.ledger.LedgerEvidenceRecord;
@@ -10,7 +9,6 @@ import com.blockevidence.backend.ledger.LedgerException;
 import com.blockevidence.backend.ledger.LedgerService;
 import com.blockevidence.backend.domain.EvidenceStatus;
 import com.blockevidence.backend.security.AuthenticatedUser;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
@@ -24,14 +22,17 @@ public class StatusService {
     private final LedgerService ledger;
     private final EvidenceService evidenceService;
 
-    public StatusService(LedgerService ledger, EvidenceService evidenceService) {
+    private final EvidenceAccessService access;
+
+    public StatusService(LedgerService ledger, EvidenceService evidenceService, EvidenceAccessService access) {
         this.ledger = ledger;
         this.evidenceService = evidenceService;
+        this.access = access;
     }
 
     public EvidenceResponse change(String evidenceId, StatusChangeRequest request, AuthenticatedUser user) {
-        LedgerEvidenceRecord current = ledger.getEvidence(evidenceId).orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Evidence " + evidenceId + " does not exist"));
+        // A5 (D-111): out of scope = the same 404 as missing, before any ledger write.
+        LedgerEvidenceRecord current = access.requireReadable(user, evidenceId);
         if (current.version() != request.expectedVersion()) {
             throw new LedgerException(LedgerErrorCode.VERSION_CONFLICT, "Expected version " + request.expectedVersion()
                     + " but the record is at version " + current.version());
@@ -46,6 +47,6 @@ public class StatusService {
         }
         ledger.updateStatus(evidenceId, request.expectedVersion(), request.status(), request.reason(),
                 new LedgerActor(user.userId().toString(), user.role()));
-        return evidenceService.get(evidenceId, false, user);
+        return evidenceService.afterWrite(evidenceId, user);
     }
 }

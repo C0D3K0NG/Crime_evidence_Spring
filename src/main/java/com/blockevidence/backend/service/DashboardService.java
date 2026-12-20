@@ -30,14 +30,20 @@ public class DashboardService {
         this.clock = clock;
     }
 
-    public DashboardResponse dashboard() {
-        Map<String, Long> byStatus = asMap(projections.countByStatus());
-        Map<String, Long> byType = asMap(projections.countByType());
-        Map<String, Long> byCase = asMap(projections.countByCaseTop20());
+    /** A5 (D-111): every count is over the caller's scope, so a scoped user cannot learn how much evidence exists elsewhere. */
+    public DashboardResponse dashboard(EvidenceAccessService.ReadScope scope) {
+        Instant since = clock.instant().minus(ACTIVITY_DAYS, ChronoUnit.DAYS);
+        if (scope.isEmpty()) {
+            return new DashboardResponse(0, Map.of(), Map.of(), Map.of(), List.of());
+        }
+        boolean all = scope.everything();
+        Map<String, Long> byStatus = asMap(all ? projections.countByStatus() : projections.countByStatusIn(scope.idList()));
+        Map<String, Long> byType = asMap(all ? projections.countByType() : projections.countByTypeIn(scope.idList()));
+        Map<String, Long> byCase = asMap(all ? projections.countByCaseTop20() : projections.countByCaseTop20In(scope.idList()));
         long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
 
-        Instant since = clock.instant().minus(ACTIVITY_DAYS, ChronoUnit.DAYS);
-        List<DashboardResponse.DailyCount> activityByDay = activities.countByDaySince(since).stream()
+        List<Object[]> daily = all ? activities.countByDaySince(since) : activities.countByDaySinceIn(since, scope.idList());
+        List<DashboardResponse.DailyCount> activityByDay = daily.stream()
                 .map(row -> new DashboardResponse.DailyCount(toLocalDate(row[0]), ((Number) row[1]).longValue()))
                 .toList();
 

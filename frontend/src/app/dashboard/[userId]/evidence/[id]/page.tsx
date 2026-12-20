@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import api, { apiErrorMessage, logApiError } from "@/lib/api";
-import { canDecideDisposal, canHoldCustody, canRequestDisposal } from "@/lib/permissions";
+import { canDecideDisposal, canHoldCustody, canRequestDisposal, seesAllEvidence } from "@/lib/permissions";
 import { useUserDirectory } from "@/lib/users";
 import { useToast } from "@/components/ui/Toast";
 import UserSelect from "@/components/ui/UserSelect";
@@ -115,8 +115,14 @@ export default function EvidenceDetailPage() {
         try {
             const response = await api.get(`/api/evidence/${id}`);
             setEvidence(response.data);
-        } catch {
-            setError("Failed to load evidence details.");
+        } catch (err: unknown) {
+            // A5: a 404 means "missing" OR "outside your cases" - the server deliberately does not say which.
+            const status = (err as { response?: { status?: number } })?.response?.status;
+            setError(status === 404
+                ? (seesAllEvidence(user?.role)
+                    ? "Evidence not found."
+                    : "Evidence not found, or it is not part of a case you work on.")
+                : apiErrorMessage(err, "Failed to load evidence details."));
         } finally {
             setLoading(false);
         }

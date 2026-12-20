@@ -1,5 +1,6 @@
 package com.blockevidence.backend.service;
 
+import org.springframework.data.domain.Page;
 import com.blockevidence.backend.dto.ActivityEntryResponse;
 import com.blockevidence.backend.dto.PageResponse;
 import com.blockevidence.backend.sync.EvidenceActivity;
@@ -9,9 +10,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * H3 (design docs/G3_SYNC_DESIGN.md section 11): recent actions, from evidence_activity (G3), ordered by
- * ledger_at DESC. Not filtered to the requesting user's cases (A5 case-level restriction is still not built,
- * same as every other read in this project, docs/KNOWN_GAPS.md) - {@code caseId} is an optional narrowing filter
- * the CALLER supplies, not an access restriction.
+ * ledger_at DESC. A5 (2026-12-20, D-111): limited to the caller's ReadScope; {@code caseId} only narrows it further.
  */
 @Service
 public class ActivityService {
@@ -24,11 +23,17 @@ public class ActivityService {
         this.activities = activities;
     }
 
-    public PageResponse<ActivityEntryResponse> feed(String caseId, int page, int size) {
+    public PageResponse<ActivityEntryResponse> feed(String caseId, int page, int size, EvidenceAccessService.ReadScope scope) {
         var pageable = PageRequest.of(page, Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
-        var result = (caseId == null || caseId.isBlank())
-                ? activities.findAllByOrderByLedgerAtDesc(pageable)
-                : activities.findByCaseIdOrderByLedgerAtDesc(caseId, pageable);
+        if (scope.isEmpty()) {
+            return PageResponse.of(Page.<EvidenceActivity>empty(pageable).map(ActivityService::toResponse));
+        }
+        boolean byCase = caseId != null && !caseId.isBlank();
+        var result = scope.everything()
+                ? (byCase ? activities.findByCaseIdOrderByLedgerAtDesc(caseId, pageable)
+                        : activities.findAllByOrderByLedgerAtDesc(pageable))
+                : (byCase ? activities.findByCaseIdAndEvidenceIdInOrderByLedgerAtDesc(caseId, scope.idList(), pageable)
+                        : activities.findByEvidenceIdInOrderByLedgerAtDesc(scope.idList(), pageable));
         return PageResponse.of(result.map(ActivityService::toResponse));
     }
 

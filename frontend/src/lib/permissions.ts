@@ -20,3 +20,8 @@ export const canChangeStatus = can("COLLECTOR", "FORENSIC_ANALYST", "PROSECUTOR"
 export const canHoldCustody = can("COLLECTOR", "FORENSIC_ANALYST", "PROSECUTOR", "JUDGE");
 /** Permissions.MANAGE_CASES: New Case, edit case, add / remove member. */
 export const canManageCases = can("ADMIN", "PROSECUTOR");
+
+// Security review 2, A5 (DECISIONS D-111): roles that see every evidence item's ledger fields. Everyone else sees only
+// items in their own cases, items they registered, hold or are being handed, or hold a key for; the backend answers
+// 404 for anything else and filters every list itself. The UI uses this only to word that 404 honestly.
+export const seesAllEvidence = can("AUDITOR", "JUDGE", "ADMIN");

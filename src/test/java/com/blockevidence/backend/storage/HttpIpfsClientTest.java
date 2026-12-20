@@ -63,6 +63,10 @@ class HttpIpfsClientTest {
                     reply(exchange, 500, "{\"Message\":\"block was not found locally (offline): ipld: could not find "
                             + UNKNOWN_CID + "\",\"Code\":0,\"Type\":\"error\"}");
                 }
+            } else if (path.endsWith("/pin/ls")) {
+                // Kubo's real shape for `pin ls --type=recursive` (one key per pinned root).
+                reply(exchange, 200, "{\"Keys\":{\"" + KNOWN_CID + "\":{\"Type\":\"recursive\"},\""
+                        + UNKNOWN_CID + "\":{\"Type\":\"recursive\"}}}");
             } else if (path.endsWith("/pin/rm")) {
                 if (pinRmCalls.incrementAndGet() == 1) {
                     reply(exchange, 200, "{\"Pins\":[\"" + KNOWN_CID + "\"]}");
@@ -166,6 +170,25 @@ class HttpIpfsClientTest {
 
         assertThatThrownBy(() -> client(url, Duration.ofSeconds(2)).pin(new ByteArrayInputStream(CONTENT), "x"))
                 .isInstanceOf(StorageUnavailableException.class);
+    }
+
+    // C5: the integrity sweep's orphan listing.
+    @Test
+    void listPinsAsksForRecursivePinsAndReturnsTheirCids() throws IOException {
+        String url = startFakeNode();
+
+        var pins = client(url, Duration.ofSeconds(2)).listPins();
+
+        assertThat(pins).containsExactly(KNOWN_CID, UNKNOWN_CID);
+        assertThat(lastRequestLine.get()).isEqualTo("POST /api/v0/pin/ls?type=recursive");
+    }
+
+    @Test
+    void listPinsFailsAsStorageUnavailableWhenTheNodeIsDown() throws IOException {
+        String url = startFakeNode();
+        server.stop(0);
+
+        assertThatThrownBy(() -> client(url, Duration.ofSeconds(2)).listPins()).isInstanceOf(StorageUnavailableException.class);
     }
 
     // ------------------------------------------------------------------------------------ read

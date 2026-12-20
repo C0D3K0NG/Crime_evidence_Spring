@@ -461,3 +461,48 @@ GET /api/evidence/{id}/report -> EvidenceController.report -> ReportService.gene
 Never calls: contentKeys.unwrap, ipfs.read for the FILE, EvidenceMetadata parsing - ReportService has no
 dependency capable of reaching decrypted content (design point confirmed before I1 was built).
 ```
+
+## 24. Case-scoped reads (A5, security review 2, D-111). BUILT 2026-12-20
+
+```
+Per item (GET /api/evidence/{id}, /history, /chain-of-custody, /verify, /report, /versions/{v}, /file, and every write):
+  Controller -> EvidenceService / CustodyService / StatusService / ReportService
+    -> EvidenceAccessService.requireReadable(user, record | id)
+         ledger.getEvidence(id) (id form)            missing -> 404 NOT_FOUND
+         canRead: AUDITOR|JUDGE|ADMIN -> yes
+                  record.createdBy / currentCustodian == user -> yes
+                  record.transfer PENDING and to == user -> yes
+                  caseLinks.findByEvidenceId -> caseMembers.existsByCaseIdAndUserId -> yes
+                  contentKeys.existsByEvidenceIdAndUserId -> yes
+         no -> audit.recordDenied(ACCESS_DENIED, id) -> the same 404 as a missing id
+    -> (writes) ledger write ... -> EvidenceService.afterWrite (no re-check: a rejecting receiver leaves scope here)
+GET /by-cid/{cid}: ledger.findByCid -> drop records !canRead (each audited) -> none left -> 404
+
+Lists (GET /api/evidence/search, /api/cases/{id}/evidence, /api/dashboard, /api/activity, /api/notifications):
+  Controller -> EvidenceAccessService.scopeFor(user)
+       oversight role -> EVERYTHING
+       else projections.findReadableEvidenceIds (UNION: case members, registrant/custodian, key holders)
+            + ledger.findPendingTransferIds(user)      (a ledger outage leaves it out, logged)
+  -> SearchService (Specification.within(scope)) / CaseService.evidence (findReadable per link) /
+     DashboardService (count*In) / ActivityService (find*In) / NotificationService (findForUserWithin)
+```
+
+## 25. Integrity sweep (C5, security review 2, D-112). BUILT 2026-12-20
+
+```
+IntegritySweepScheduling.run   (@Scheduled fixedDelay ${interval:6h}, initialDelay 10m; bean absent when enabled=false)
+  -> IntegritySweepService.runGuarded
+     -> PostgresAdvisoryLock.runExclusively (pg_try_advisory_lock; held elsewhere -> skip, no report)
+        -> sweep(): ids = projections.findAll ∪ caseLinks.findAll
+           per id: ledger.getEvidence             none -> missingOnLedger + alert
+                   ledger.getHistory              -> referenced CIDs (every version's metadata + file CID)
+                   VerificationService.verify     TAMPERED / NOT_FOUND -> alert; VERIFIED -> re-arm the alert
+                   drift(projection, record)      -> tx: projections.forceResync + audit PROJECTION_RESYNCED
+           alert: notifications.notifyIntegrityAlert (TAMPER_ALERT -> enabled AUDITOR + ADMIN)
+                  + audit.recordSystem(INTEGRITY_ALERT)      (once per id+problem per process)
+           orphans: ipfs.listPins (pin/ls?type=recursive) - referenced   (only if every history was read;
+                    reported, NEVER unpinned, D-024)
+        -> lastReport
+  Read by: IntegritySweepHealthIndicator (/actuator/health component integritySweep, details ADMIN only)
+           AdminIntegrityController GET /api/admin/integrity (ADMIN; 204 before the first run)
+```
