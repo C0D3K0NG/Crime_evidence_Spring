@@ -1,5 +1,26 @@
 # Rollback
 
+## Live-audit hardening (rate limiting, Swagger off, frontend headers, content-key access, UX), written 2026-12-20 BEFORE the change
+
+**Revert target:** local tag `pre-audit-hardening` (= `e087b27`, branch `fix/live-audit-hardening` starts there). Changes:
+a new servlet filter in the Spring Security chain (`security/RateLimitFilter`, `ClientIpResolver`, `RateLimitProperties`),
+a new `AuditAction.RATE_LIMITED` (stored as a string in `audit_log.action VARCHAR(40)`, no migration), springdoc
+enabled flags in `application*.yml` + `docker-compose.prod.yml`, `frontend/next.config.ts` `headers()`, `CaseService`
+create/addMember, `EvidenceService.requestDisposal` (extra best-effort key wraps), a new read-only
+`GET /api/users`, an `EvidenceResponse.metadataUnavailableReason` field, and frontend page edits. No Flyway migration,
+no chaincode change, no Fabric change, no new dependency.
+**Risky parts and how to undo each:**
+- **Rate limiter locks real users out** (wrong IP resolution = every user shares the proxy's bucket): set
+  `BLOCKEVIDENCE_RATE_LIMIT_ENABLED=false` in the server `.env` and restart the backend container. That needs no code rollback.
+- **CSP breaks the frontend** (blank page, blocked scripts): in Vercel, redeploy the previous production deployment
+  ("Promote to Production" on the last good one), or `git revert` the next.config.ts commit and push.
+- **Extra content-key wraps** only ADD `evidence_content_keys` rows. A rollback of the code leaves them, so those users keep
+  read access. To withdraw one: remove the member from the case team (existing F3 revoke path). Never delete evidence (C-02).
+Undo all of it: `git checkout main` / `git revert` the branch's commits, rebuild the backend
+(`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build backend`), redeploy Vercel.
+**Re-check after a rollback:** `./mvnw test` green; `curl -s https://api.blockevidence.me/actuator/health` -> UP;
+login works from the frontend; `curl -sI https://blockevidence.me` shows the headers expected for the restored version.
+
 ## Privacy Policy page, footer links and privacy notice (frontend only), written 2026-12-14 BEFORE the change
 
 **Revert target:** local tag `pre-privacy-policy` (= `bf0ea9c`). Frontend-only: new `src/app/privacy/page.tsx`,

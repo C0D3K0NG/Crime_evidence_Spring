@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-20 — FIX: live-audit hardening (branch fix/live-audit-hardening, D-104..D-110, TEST_CHECKLIST LA)
+- **Did:** rate limiter (5/min login+refresh per IP, 120/min API per user, 429 + RATE_LIMITED audit), Swagger off unless BLOCKEVIDENCE_API_DOCS_ENABLED, frontend CSP + headers (DotLottie wasm self-hosted), creator/judge content-key access, NO_KEY reason, role-gated buttons, user dropdowns via GET /api/users, toasts; 327 tests green.
+- **Left:** owner reviews/commits/pushes, then runs deploy/update.sh on the server and checks Vercel's NEXT_PUBLIC_API_URL; LA.7.1-7.4 after deploy. CSP nonce (drop 'unsafe-inline') is the next hardening step.
+- **Broken:** nothing known. Nothing pushed or deployed; Fabric and the chaincode were not touched. Local tag `pre-audit-hardening` = e087b27.
+- **Watch out for:** Newman and scripts/live/ now hit the 5/min login limit (wait or raise BLOCKEVIDENCE_RATE_LIMIT_AUTH on a test box). frontend/src/lib/permissions.ts must track Permissions.java by hand.
+
 ## 2026-12-14 (m) — DOCS: root README redesign (branch feature/readme-redesign)
 - **Did:** new README.md (banner + lifecycle SVGs committed as supplied, 3 Mermaid diagrams, role matrix from policy.go/Permissions.java, API table from the controllers, tiers, production summary, roadmap); RD.1-3.
 - **Left:** owner pushes the branch, checks RD.4 on github.com, merges the PR.

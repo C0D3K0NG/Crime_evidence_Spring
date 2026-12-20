@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api, { logApiError } from "@/lib/api";
+import api, { apiErrorMessage, logApiError } from "@/lib/api";
+import { canDecideDisposal, canHoldCustody, canRequestDisposal } from "@/lib/permissions";
+import { useUserDirectory } from "@/lib/users";
+import { useToast } from "@/components/ui/Toast";
+import UserSelect from "@/components/ui/UserSelect";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -23,9 +27,9 @@ import { cn } from "@/lib/utils";
 
 // Matches com.blockevidence.backend.dto.EvidenceResponse exactly. Top-level fields are the LEDGER's
 // view (source of truth); metadata is the off-chain descriptive document, null (with
-// metadataAvailable=false) when IPFS can't supply it - never when it simply doesn't exist for this
-// item. currentCustodian/createdBy/updatedBy are plain user-id strings (no user-lookup endpoint, A4
-// was never built).
+// metadataAvailable=false) when it cannot be shown; metadataUnavailableReason says why (live audit 5a:
+// NO_KEY = this user holds no content key, the others are storage problems). currentCustodian/createdBy/
+// updatedBy are user-id strings; names come from GET /api/users (useUserDirectory).
 interface EvidenceDetail {
     evidenceId: string;
     caseId: string;
@@ -44,6 +48,7 @@ interface EvidenceDetail {
     lastReason: string;
     disposal: { state: string; requestedBy?: string; requestedAt?: string; reason?: string };
     metadataAvailable: boolean;
+    metadataUnavailableReason: "NO_KEY" | "STORAGE_UNAVAILABLE" | "CONTENT_MISSING" | "UNREADABLE" | null;
     metadata: {
         description: string;
         location: string | null;
@@ -81,6 +86,8 @@ export default function EvidenceDetailPage() {
     const id = params.id as string;
     const userId = params.userId as string;
     const { user } = useAuth();
+    const toast = useToast();
+    const directory = useUserDirectory();
     const [evidence, setEvidence] = useState<EvidenceDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -128,20 +135,21 @@ export default function EvidenceDetailPage() {
         setTransferLoading(true);
         setTransferError("");
         try {
-            // D2 step 1: initiate only - custody does NOT move here. toUserId is a real user UUID;
-            // there's no user-lookup endpoint (A4 was never built), so the caller must know the id.
+            // D2 step 1: initiate only - custody does NOT move here. toUserId comes from the user picker (5d).
             await api.post(`/api/evidence/${id}/transfers`, {
                 expectedVersion: evidence.version,
                 toUserId: targetUserId,
                 reason: transferReason,
             });
             setTransferModalOpen(false);
+            toast.success(`Transfer to ${directory.nameOf(targetUserId)} requested. Custody moves when they accept.`);
             setTargetUserId("");
             setTransferReason("");
             await fetchEvidence();
         } catch (error: unknown) {
-            const err = error as { response?: { data?: { message?: string } } };
-            setTransferError(err.response?.data?.message || "Transfer failed");
+            const message = apiErrorMessage(error, "Transfer failed");
+            setTransferError(message);
+            toast.error(message);
         } finally {
             setTransferLoading(false);
         }
@@ -165,10 +173,12 @@ export default function EvidenceDetailPage() {
             });
             setDisposalModalOpen(false);
             setDisposalReason("");
+            toast.success("Disposal requested. A judge must approve or reject it.");
             await Promise.all([fetchEvidence(), fetchHistory()]);
         } catch (error: unknown) {
-            const err = error as { response?: { data?: { message?: string } } };
-            setDisposalError(err.response?.data?.message || "Disposal request failed");
+            const message = apiErrorMessage(error, "Disposal request failed");
+            setDisposalError(message);
+            toast.error(message);
         } finally {
             setDisposalLoading(false);
         }
@@ -195,15 +205,14 @@ export default function EvidenceDetailPage() {
                 note: decisionNote,
             });
             setDecisionNote("");
-            setDecisionSuccess(decision === "approve" ? "Disposal approved - status is now DISPOSED." : "Disposal rejected - status unchanged.");
+            const done = decision === "approve" ? "Disposal approved - status is now DISPOSED." : "Disposal rejected - status unchanged.";
+            setDecisionSuccess(done);
+            toast.success(done);
             await Promise.all([fetchEvidence(), fetchHistory()]);
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number; data?: { message?: string } } };
-            if (err.response?.status === 403) {
-                setDecisionError("403 Forbidden - only a JUDGE may approve or reject a disposal request.");
-            } else {
-                setDecisionError(err.response?.data?.message || `Disposal ${decision} failed`);
-            }
+            const message = apiErrorMessage(error, `Disposal ${decision} failed`);
+            setDecisionError(message);
+            toast.error(message);
         } finally {
             setDecisionLoading(null);
         }
@@ -224,9 +233,16 @@ export default function EvidenceDetailPage() {
             // compares against the ledger, same as I1's report.
             const response = await api.get(`/api/evidence/${id}/verify`);
             setVerifyResult(response.data);
+            const status = (response.data as VerificationResponse).status;
+            if (status === "VERIFIED") {
+                toast.success("Integrity verified: stored content matches the ledger hashes.");
+            } else {
+                toast.error(`Verification result: ${status}. See the details below.`);
+            }
         } catch (error: unknown) {
-            const err = error as { response?: { data?: { message?: string } } };
-            setVerifyError(err.response?.data?.message || "Verification failed");
+            const message = apiErrorMessage(error, "Verification failed");
+            setVerifyError(message);
+            toast.error(message);
         } finally {
             setVerifying(false);
         }
@@ -317,12 +333,18 @@ export default function EvidenceDetailPage() {
 
                         <div className="space-y-4">
                             <div>
-                                <label className="text-sm font-medium">Recipient User ID (UUID)</label>
-                                <input
-                                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
-                                    placeholder="e.g. f47ff616-80f2-4b54-b128-3b1b3fb6b8d0"
+                                <label htmlFor="transfer-recipient" className="text-sm font-medium">Recipient</label>
+                                {/* Only roles that can hold custody (Permissions.HOLD_CUSTODY), never yourself:
+                                    the same two rules CustodyService and the chaincode enforce. */}
+                                <UserSelect
+                                    id="transfer-recipient"
+                                    users={directory.users}
+                                    loading={directory.loading}
                                     value={targetUserId}
-                                    onChange={e => setTargetUserId(e.target.value)}
+                                    onChange={setTargetUserId}
+                                    allowedRoles={["COLLECTOR", "FORENSIC_ANALYST", "PROSECUTOR", "JUDGE"]}
+                                    excludeIds={user ? [user.id] : []}
+                                    placeholder="Choose a recipient"
                                 />
                             </div>
                             <div>
@@ -429,14 +451,20 @@ export default function EvidenceDetailPage() {
                     </div>
                 </div>
                 <div className="flex gap-3">
+                    {/* 5b: write buttons only for roles Permissions.java allows (UX only; the server still checks).
+                        Transfer additionally needs the CURRENT custodian - the chaincode's own rule. */}
+                    {canHoldCustody(user?.role) && (
                     <button
                         onClick={() => setTransferModalOpen(true)}
-                        disabled={evidence.status === "DISPOSED" || evidence.disposal?.state === "PENDING"}
+                        disabled={evidence.status === "DISPOSED" || evidence.disposal?.state === "PENDING"
+                            || evidence.currentCustodian !== user?.id}
+                        title={evidence.currentCustodian !== user?.id ? "Only the current custodian can hand this item on" : undefined}
                         className="px-4 py-2 text-sm font-medium border border-border rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         Request Transfer
                     </button>
-                    {evidence.disposal?.state !== "PENDING" && evidence.status !== "DISPOSED" && (
+                    )}
+                    {canRequestDisposal(user?.role) && evidence.disposal?.state !== "PENDING" && evidence.status !== "DISPOSED" && (
                         <button
                             onClick={() => setDisposalModalOpen(true)}
                             className="flex items-center gap-2 px-4 py-2 text-sm font-medium border border-destructive/30 text-destructive rounded-md hover:bg-destructive/10"
@@ -447,7 +475,10 @@ export default function EvidenceDetailPage() {
                     {evidence.evidenceType === "DIGITAL" && evidence.fileCid && (
                         <button
                             onClick={handleDownload}
-                            className="flex items-center gap-2 px-4 py-2 text-sm font-medium border border-border rounded-md hover:bg-muted"
+                            // 5a/5b: without a content key the server answers 403 KEY_NOT_AUTHORISED; say so up front.
+                            disabled={evidence.metadataUnavailableReason === "NO_KEY"}
+                            title={evidence.metadataUnavailableReason === "NO_KEY" ? "You don't have access to this item's content" : undefined}
+                            className="flex items-center gap-2 px-4 py-2 text-sm font-medium border border-border rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <Download className="h-4 w-4" /> Download File
                         </button>
@@ -471,21 +502,21 @@ export default function EvidenceDetailPage() {
                 </div>
             </div>
 
-            {/* Pending disposal decision (B5, step 2 of 2 - JUDGE only). Shown to every role so a
-                non-Judge clicking Approve/Reject gets a real 403 back, same as every other
-                authorization check in this app - not hidden by a client-side role guess. */}
+            {/* Pending disposal decision (B5, step 2 of 2 - JUDGE only). The request itself is shown to every
+                role; the decision controls only to JUDGE (5b, Permissions.DECIDE_DISPOSAL). The server still
+                refuses any other role with 403. */}
             {evidence.disposal?.state === "PENDING" && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-6 space-y-3">
                     <h3 className="font-semibold text-foreground flex items-center gap-2">
                         <Trash2 className="h-4 w-4 text-amber-500" /> Disposal request pending
                     </h3>
                     <p className="text-sm text-muted-foreground">
-                        Requested by <span className="font-mono">{evidence.disposal.requestedBy}</span>:
+                        Requested by <span title={evidence.disposal.requestedBy}>{directory.nameOf(evidence.disposal.requestedBy)}</span>:
                         &quot;{evidence.disposal.reason}&quot;
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                        You are logged in as {user?.role} - only JUDGE may decide this.
-                    </p>
+                    {!canDecideDisposal(user?.role) ? (
+                        <p className="text-xs text-muted-foreground">Awaiting a judge&apos;s decision.</p>
+                    ) : (<>
                     <input
                         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                         placeholder="Decision note (mandatory)"
@@ -500,16 +531,17 @@ export default function EvidenceDetailPage() {
                             disabled={decisionLoading !== null || !decisionNote.trim()}
                             className="px-4 py-2 text-sm font-medium bg-destructive text-destructive-foreground rounded-md hover:bg-destructive/90 disabled:opacity-50"
                         >
-                            {decisionLoading === "approve" ? "Approving..." : "Approve (JUDGE only)"}
+                            {decisionLoading === "approve" ? "Approving..." : "Approve"}
                         </button>
                         <button
                             onClick={() => handleDisposalDecision("reject")}
                             disabled={decisionLoading !== null || !decisionNote.trim()}
                             className="px-4 py-2 text-sm font-medium border border-border rounded-md hover:bg-muted disabled:opacity-50"
                         >
-                            {decisionLoading === "reject" ? "Rejecting..." : "Reject (JUDGE only)"}
+                            {decisionLoading === "reject" ? "Rejecting..." : "Reject"}
                         </button>
                     </div>
+                    </>)}
                 </div>
             )}
 
@@ -578,8 +610,14 @@ export default function EvidenceDetailPage() {
                             </p>
                         ) : (
                             <p className="text-sm text-muted-foreground italic">
-                                Metadata unavailable (storage unreachable) - ledger information above is
-                                unaffected (F1).
+                                {/* 5a: the storage message only when the backend reports a storage problem. */}
+                                {evidence.metadataUnavailableReason === "NO_KEY"
+                                    ? "You don't have access to this item's content. The ledger information on this page is still shown and verifiable."
+                                    : evidence.metadataUnavailableReason === "STORAGE_UNAVAILABLE"
+                                        ? "Metadata unavailable (storage unreachable) - ledger information above is unaffected (F1)."
+                                        : evidence.metadataUnavailableReason === "CONTENT_MISSING"
+                                            ? "Metadata not found in storage. Run Verify Integrity to check this item against the ledger."
+                                            : "Metadata could not be read. Run Verify Integrity to check this item against the ledger."}
                             </p>
                         )}
                     </div>
@@ -642,7 +680,7 @@ export default function EvidenceDetailPage() {
                                 <User className="mt-0.5 h-4 w-4 text-muted-foreground" />
                                 <div>
                                     <p className="text-xs font-medium text-muted-foreground">Current Custodian</p>
-                                    <p className="text-sm text-foreground font-mono">{evidence.currentCustodian}</p>
+                                    <p className="text-sm text-foreground" title={evidence.currentCustodian}>{directory.nameOf(evidence.currentCustodian)}</p>
                                 </div>
                             </div>
                             <div className="flex items-start gap-3">
@@ -708,7 +746,9 @@ export default function EvidenceDetailPage() {
                                         <td className="py-2 pr-4">{h.action}</td>
                                         <td className="py-2 pr-4">{h.status}</td>
                                         <td className="py-2 pr-4 font-mono text-xs" title={h.actorId}>
-                                            {h.actorId.substring(0, 8)}... ({h.actorRole})
+                                            {directory.users.some(u => u.id === h.actorId)
+                                                ? directory.nameOf(h.actorId)
+                                                : `${h.actorId.substring(0, 8)}... (${h.actorRole})`}
                                         </td>
                                         <td className="py-2 pr-4 text-muted-foreground italic max-w-xs truncate" title={h.reason}>
                                             {h.reason || "-"}

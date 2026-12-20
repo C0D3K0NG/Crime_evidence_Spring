@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import api, { logApiError } from "@/lib/api";
+import api, { apiErrorMessage, logApiError } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { canManageCases } from "@/lib/permissions";
+import { useUserDirectory } from "@/lib/users";
+import { useToast } from "@/components/ui/Toast";
+import UserSelect from "@/components/ui/UserSelect";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { FolderOpen, Plus, ChevronRight, Loader2 } from "lucide-react";
 import LottieLoader from "@/components/ui/LottieLoader";
 
 // Matches com.blockevidence.backend.dto.CaseResponse exactly (GET /api/cases - a bare array, not
-// wrapped). members/createdBy are plain user ids (no user-lookup endpoint, A4 was never built). There
+// wrapped). members/createdBy are user ids; names come from GET /api/users (live audit 5d). There
 // is no "crimeBoxes" concept on this backend (Part B - CrimeBox was cut entirely).
 interface CaseSummary {
   id: string;
@@ -21,6 +26,9 @@ interface CaseSummary {
   evidenceIds: string[];
 }
 
+// CaseService.CAN_LEAD: who may lead a case.
+const CAN_LEAD = ["COLLECTOR", "FORENSIC_ANALYST", "PROSECUTOR"];
+
 const STATUS_COLORS: Record<string, string> = {
   OPEN: "text-green-400 bg-green-400/10 border-green-400/20",
   CLOSED: "text-slate-400 bg-slate-400/10 border-slate-400/20",
@@ -29,6 +37,9 @@ const STATUS_COLORS: Record<string, string> = {
 export default function CasesPage() {
   const params = useParams();
   const userId = params.userId as string;
+  const { user } = useAuth();
+  const toast = useToast();
+  const directory = useUserDirectory();
 
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,8 +63,8 @@ export default function CasesPage() {
     setCreating(true);
     setCreateError("");
     try {
-      // Role: ADMIN or PROSECUTOR only (Permissions.MANAGE_CASES) - a 403 for anyone else surfaces
-      // inline below rather than being hidden by not showing this form at all.
+      // Role: ADMIN or PROSECUTOR only (Permissions.MANAGE_CASES). The button is hidden for other roles (5b);
+      // the server still answers 403 if it is ever reached another way.
       const r = await api.post("/api/cases", {
         caseNumber: newCaseNumber,
         title: newTitle,
@@ -66,9 +77,11 @@ export default function CasesPage() {
       setNewTitle("");
       setNewDesc("");
       setNewLeadOfficerId("");
+      toast.success(`Case ${r.data.caseNumber} created.`);
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } };
-      setCreateError(err.response?.data?.message || "Failed to create case.");
+      const message = apiErrorMessage(error, "Failed to create case.");
+      setCreateError(message);
+      toast.error(message);
     }
     finally { setCreating(false); }
   };
@@ -83,12 +96,14 @@ export default function CasesPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">Case files and their evidence.</p>
         </div>
+        {canManageCases(user?.role) && (
         <button
           onClick={() => setShowNew(true)}
           className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
         >
           <Plus className="h-4 w-4" /> New Case
         </button>
+        )}
       </div>
 
       {/* New Case Modal */}
@@ -117,11 +132,15 @@ export default function CasesPage() {
                 value={newDesc}
                 onChange={e => setNewDesc(e.target.value)}
               />
-              <input
-                className="w-full rounded-lg border border-border bg-background px-4 py-2 text-sm text-foreground focus:outline-none focus:border-primary"
-                placeholder="Lead officer user ID (UUID) *"
+              <UserSelect
+                ariaLabel="Lead officer"
+                users={directory.users}
+                loading={directory.loading}
                 value={newLeadOfficerId}
-                onChange={e => setNewLeadOfficerId(e.target.value)}
+                onChange={setNewLeadOfficerId}
+                allowedRoles={CAN_LEAD}
+                placeholder="Lead officer *"
+                className="w-full rounded-lg border border-border bg-background px-4 py-2 text-sm text-foreground focus:outline-none focus:border-primary"
               />
               {createError && <p className="text-sm text-destructive">{createError}</p>}
             </div>

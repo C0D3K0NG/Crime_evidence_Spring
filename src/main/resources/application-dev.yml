@@ -3,3 +3,10 @@
 blockevidence:
   dev-seed:
     password: ${BLOCKEVIDENCE_DEV_SEED_PASSWORD:}
+# K2 / D-106: Swagger UI and /v3/api-docs are ON by default for local development only. The same variable still wins,
+# which is how docker-compose.prod.yml keeps them OFF on the public server that also runs this profile.
+springdoc:
+  api-docs:
+    enabled: ${BLOCKEVIDENCE_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${BLOCKEVIDENCE_API_DOCS_ENABLED:true}

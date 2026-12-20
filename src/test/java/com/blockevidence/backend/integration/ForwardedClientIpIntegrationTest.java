@@ -72,6 +72,16 @@ class ForwardedClientIpIntegrationTest {
             return row.getIpAddress();
         }
 
+        /** A failed login (unknown user) carrying the given X-Forwarded-For; returns the HTTP status. */
+        int loginStatus(String forwardedFor) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/login"))
+                    .header("Content-Type", "application/json").header("X-Forwarded-For", forwardedFor)
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            "{\"email\":\"nobody@example.org\",\"password\":\"wrong-password\"}"))
+                    .build();
+            return http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode();
+        }
+
         String apiDocsServerUrl(Map<String, String> headers) throws Exception {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v3/api-docs")).GET();
             headers.forEach(request::header);
@@ -84,7 +94,8 @@ class ForwardedClientIpIntegrationTest {
     /** The deployment: the request comes from the trusted proxy, so its X-Forwarded-For is believed. */
     @Nested
     @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-            "SERVER_FORWARD_HEADERS_STRATEGY=native", "BLOCKEVIDENCE_TRUSTED_PROXIES=127.0.0.1/32"})
+            "SERVER_FORWARD_HEADERS_STRATEGY=native", "BLOCKEVIDENCE_TRUSTED_PROXIES=127.0.0.1/32",
+            "BLOCKEVIDENCE_API_DOCS_ENABLED=true"})
     @ActiveProfiles("memory-ledger")
     class FromTheTrustedProxy extends Base {
 
@@ -103,12 +114,24 @@ class ForwardedClientIpIntegrationTest {
         void forwardedHttpsMakesSwaggerAdvertiseAnHttpsServer() throws Exception {
             assertThat(apiDocsServerUrl(Map.of("X-Forwarded-Proto", "https"))).startsWith("https://");
         }
+
+        /** K4 through the real valve + filter, the production path: the valve has already rewritten remoteAddr, so
+         *  two clients behind the one proxy get separate login buckets instead of sharing the proxy's. */
+        @Test
+        void loginRateLimitIsPerForwardedClientNotPerProxy() throws Exception {
+            for (int i = 0; i < 5; i++) {
+                assertThat(loginStatus("203.0.113.21")).isEqualTo(401);
+            }
+            assertThat(loginStatus("203.0.113.21")).isEqualTo(429);
+            assertThat(loginStatus("203.0.113.22")).isEqualTo(401);
+        }
     }
 
     /** Someone reaching the backend directly (not via the proxy): the same headers must change nothing. */
     @Nested
     @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-            "SERVER_FORWARD_HEADERS_STRATEGY=native", "BLOCKEVIDENCE_TRUSTED_PROXIES=172.30.0.10/32"})
+            "SERVER_FORWARD_HEADERS_STRATEGY=native", "BLOCKEVIDENCE_TRUSTED_PROXIES=172.30.0.10/32",
+            "BLOCKEVIDENCE_API_DOCS_ENABLED=true"})
     @ActiveProfiles("memory-ledger")
     class FromAnUntrustedPeer extends Base {
 
@@ -120,6 +143,15 @@ class ForwardedClientIpIntegrationTest {
         @Test
         void spoofedForwardedProtoIsIgnored() throws Exception {
             assertThat(apiDocsServerUrl(Map.of("X-Forwarded-Proto", "https"))).startsWith("http://");
+        }
+
+        /** K4: a direct client cannot escape its login bucket by rotating X-Forwarded-For. */
+        @Test
+        void rotatingForwardedForDoesNotEscapeTheLoginLimit() throws Exception {
+            for (int i = 0; i < 5; i++) {
+                assertThat(loginStatus("203.0.113." + (30 + i))).isEqualTo(401);
+            }
+            assertThat(loginStatus("203.0.113.99")).isEqualTo(429);
         }
     }
 
@@ -150,6 +182,17 @@ class ForwardedClientIpIntegrationTest {
         @Test
         void requestWithoutAnyHeaderStillRecordsTheSocketAddress() throws Exception {
             assertThat(auditedIpFor(Map.of())).isEqualTo("127.0.0.1");
+        }
+
+        /** D-106: with no profile and no BLOCKEVIDENCE_API_DOCS_ENABLED, Swagger and the spec do not exist. */
+        @Test
+        void swaggerAndApiDocsAreOffByDefault() throws Exception {
+            for (String path : new String[] { "/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html" }) {
+                HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + path)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).as(path).isEqualTo(404);
+                assertThat(response.body()).as(path).doesNotContain("openapi");
+            }
         }
     }
 }

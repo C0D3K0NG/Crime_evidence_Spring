@@ -98,6 +98,15 @@ HTTP request
      │    │    └─ parse fails (bad signature / expired / wrong issuer / unsigned / bad claim)
      │    │             → context left EMPTY (no error here)
      │    └─ chain.doFilter
+     ├─ RateLimitFilter (K4, live audit 2026-12-20) [MODIFIED IN fix/live-audit-hardening]
+     │    ├─ skipped: blockevidence.rate-limit.enabled=false, OPTIONS, or path not under /api/
+     │    ├─ client IP = ClientIpResolver: remoteAddr, or the right-most untrusted X-Forwarded-For hop when
+     │    │    remoteAddr ∈ BLOCKEVIDENCE_TRUSTED_PROXIES (same list as the valve, so both agree)
+     │    ├─ POST /api/auth/login | /api/auth/refresh → bucket "<path>|ip:<ip>", 5 per window
+     │    │  any other /api/**                       → bucket "api|user:<uuid>" (JWT above) else "api|ip:<ip>", 120 per window
+     │    ├─ FixedWindowRateLimiter.tryAcquire(key, limit) (in-memory, window from the key's first request)
+     │    └─ refused → first refusal of the window: AuditService.recordDenied(RATE_LIMITED, path, detail, ip)
+     │               → 429 ApiError "RATE_LIMITED" + Retry-After: <seconds>   (chain stops; no controller runs)
      ├─ authorizeHttpRequests (default-deny)
      │    ├─ permitAll: POST /api/auth/login, POST /api/auth/refresh, /actuator/health[/**]
      │    └─ everything else: must be authenticated
@@ -238,6 +247,9 @@ PUT /api/evidence/{id}   {expectedVersion, reason, description?, location?, note
 
 ```
 POST /api/evidence/{id}/disposal          {expectedVersion, reason}   COLLECTOR|PROSECUTOR  ─► LedgerService.requestDisposal
+     └─ after the ledger accepted it (D-108, 2026-12-20) [MODIFIED IN fix/live-audit-hardening]:
+          UserRepository.findByRoleAndEnabledTrue(JUDGE) → for each judge ContentKeyService.reWrapForNewUser(id, judge)
+          (best-effort, never throws; any holder's wrapped copy recovers the key) → the judge can read what they decide
 POST /api/evidence/{id}/disposal/approve  {expectedVersion, note}     JUDGE ─► LedgerService.approveDisposal  ─► status DISPOSED, record frozen
 POST /api/evidence/{id}/disposal/reject   {expectedVersion, note}     JUDGE ─► LedgerService.rejectDisposal
 DELETE anywhere under /api/evidence  ─► 405 (no such mapping exists, C-02)
@@ -286,6 +298,19 @@ The connection is created lazily on first use and survives peer restarts (verifi
 
 ## 16. Cases (E1, E2)
 `/api/cases...` -> JwtAuthFilter -> `@PreAuthorize` MANAGE_CASES for writes (ADMIN, PROSECUTOR), any authenticated user for reads -> `CaseService` (`@Transactional`) -> `CaseFileRepository` / `CaseMemberRepository` / `UserRepository` (PostgreSQL only; the ledger is never called). Lead officer is validated (exists, enabled, a working role) and always a member with role LEAD_OFFICER; changing the lead flips roles in place. Evidence and cases are not linked yet (E3, waiting for the owner).
+
+Updated 2026-12-20 (live audit, D-108) [MODIFIED IN fix/live-audit-hardening]: `CaseService.create` saves the lead member, then, if
+the creator is a PROSECUTOR who is not the lead, a second member row (creator, CaseRole PROSECUTOR). An ADMIN creator is never
+added. `CaseService.addMember` is unchanged: it saves the member, then `ContentKeyService.reWrapForNewUser` for every evidence id
+linked to the case (F3).
+
+`GET /api/users` (D-110) -> JwtAuthFilter -> RateLimitFilter -> `@PreAuthorize` LIST_USERS (any authenticated) -> `UserController`
+-> `UserDirectoryService.listEnabled` -> `UserRepository.findByEnabledTrueOrderByFullNameAsc` -> `[UserSummaryResponse(id, name, role)]`.
+Feeds the frontend's `useUserDirectory()` (module-cached) -> `UserSelect` pickers and `nameOf(id)` labels.
+
+`GET /api/evidence/{id}` metadata (D-109): `EvidenceService.readMetadata` checks `ContentKeyService.unwrap` FIRST. No key ->
+`metadataAvailable=false, metadataUnavailableReason=NO_KEY` with no IPFS read; IPFS down -> STORAGE_UNAVAILABLE; CID missing ->
+CONTENT_MISSING; bad/oversized JSON -> UNREADABLE. The frontend picks its message from the reason.
 
 ## 17. Register evidence, updated for E3
 Step 1 of section 7 (register) now starts with `EvidenceService.register` resolving `request.caseId()` against

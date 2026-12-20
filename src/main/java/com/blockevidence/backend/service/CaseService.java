@@ -71,6 +71,15 @@ public class CaseService {
         CaseFile saved = cases.save(new CaseFile(request.caseNumber(), request.title(), request.description(), lead.getId(),
                 creator.userId(), clock.instant()));
         members.save(new CaseMember(saved.getId(), lead.getId(), CaseRole.LEAD_OFFICER, creator.userId(), clock.instant()));
+        // Live audit item 4a (DECISIONS D-108): the creator was not on the team, so they could not decrypt the case's
+        // evidence (register wraps the key only for the registrant and current members). A PROSECUTOR creator now
+        // joins as PROSECUTOR, unless they named themselves lead (already a member, and the unique case+user key
+        // forbids a second row). An ADMIN creator is deliberately NOT added (owner decision 2026-12-20): ADMIN reads but
+        // never works evidence (Permissions), and team membership would hand ADMIN every content key of the case.
+        if (creator.role() == Role.PROSECUTOR && !creator.userId().equals(lead.getId())) {
+            members.save(new CaseMember(saved.getId(), creator.userId(), CaseRole.PROSECUTOR, creator.userId(),
+                    clock.instant()));
+        }
         return toResponse(saved);
     }
 

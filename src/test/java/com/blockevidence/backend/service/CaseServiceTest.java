@@ -62,7 +62,7 @@ class CaseServiceTest {
 
     EvidenceResponse sampleEvidence(String evidenceId) {
         return new EvidenceResponse(evidenceId, "C", null, null, 1, null, null, null, null, null, null, null, null,
-                null, null, "CREATED", null, new EvidenceResponse.Disposal("NONE", null, null, null), false, null,
+                null, null, "CREATED", null, new EvidenceResponse.Disposal("NONE", null, null, null), false, null, null,
                 VerificationResponse.notChecked(evidenceId));
     }
 
@@ -122,6 +122,59 @@ class CaseServiceTest {
             assertThat(m.userId()).isEqualTo(lead.getId());
             assertThat(m.caseRole()).isEqualTo(CaseRole.LEAD_OFFICER);
         });
+    }
+
+    // ------------------------------------------------- live audit 2026-12-20: items 4a and 4b
+
+    @Test
+    void aProsecutorWhoCreatesACaseJoinsItsTeamSoTheyGetItsContentKeys() {
+        wireRepositories();
+        AuthenticatedUser prosecutor = new AuthenticatedUser(UUID.randomUUID(), "p@example.org", Role.PROSECUTOR);
+        User lead = user(Role.COLLECTOR, true);
+
+        CaseResponse r = service.create(create(lead.getId()), prosecutor);
+
+        assertThat(r.members()).extracting(CaseResponse.Member::userId).containsExactly(lead.getId(), prosecutor.userId());
+        assertThat(r.members().get(1).caseRole()).isEqualTo(CaseRole.PROSECUTOR);
+        assertThat(r.members().get(1).addedBy()).isEqualTo(prosecutor.userId());
+    }
+
+    @Test
+    void aProsecutorWhoNamesThemselvesLeadIsOnTheTeamOnce() {
+        wireRepositories();
+        User self = user(Role.PROSECUTOR, true);
+        AuthenticatedUser prosecutor = new AuthenticatedUser(self.getId(), "p@example.org", Role.PROSECUTOR);
+
+        CaseResponse r = service.create(create(self.getId()), prosecutor);
+
+        assertThat(r.members()).singleElement().satisfies(m -> {
+            assertThat(m.userId()).isEqualTo(self.getId());
+            assertThat(m.caseRole()).isEqualTo(CaseRole.LEAD_OFFICER);
+        });
+    }
+
+    /** Owner decision 2026-12-20: ADMIN reads but never works evidence, so creating a case gives ADMIN no team seat. */
+    @Test
+    void anAdminWhoCreatesACaseIsNotAddedToItsTeam() {
+        wireRepositories();
+        CaseResponse r = service.create(create(user(Role.COLLECTOR, true).getId()), admin);
+        assertThat(r.members()).extracting(CaseResponse.Member::userId).doesNotContain(admin.userId());
+    }
+
+    /** 4b regression guard: adding a member re-wraps the key of EVERY item already linked to the case. This already
+     *  existed (F3); the audit's analyst had simply never been added to the team. */
+    @Test
+    void addingAMemberReWrapsTheContentKeyOfEveryLinkedEvidenceItemForThem() {
+        wireRepositories();
+        CaseResponse c = service.create(create(user(Role.COLLECTOR, true).getId()), admin);
+        linked.add(new CaseEvidenceLink(c.id(), "EV-1", admin.userId(), clock.instant()));
+        linked.add(new CaseEvidenceLink(c.id(), "EV-2", admin.userId(), clock.instant()));
+        User analyst = user(Role.FORENSIC_ANALYST, true);
+
+        service.addMember(c.id(), new AddMemberRequest(analyst.getId(), CaseRole.FORENSIC_ANALYST), admin);
+
+        verify(contentKeys).reWrapForNewUser("EV-1", analyst.getId());
+        verify(contentKeys).reWrapForNewUser("EV-2", analyst.getId());
     }
 
     @Test

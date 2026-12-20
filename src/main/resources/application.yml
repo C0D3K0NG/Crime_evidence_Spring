@@ -92,6 +92,19 @@ blockevidence:
     # `openssl rand -base64 32`. Protects every user's stored private key at rest; MasterKey validates the
     # decoded length at startup.
     master-key: ${BLOCKEVIDENCE_ENCRYPTION_MASTER_KEY:}
+  rate-limit:
+    # K4 (live audit 2026-12-20, DECISIONS D-104/D-105): in-app fixed-window limiter, security/RateLimitFilter.
+    # Exceeding a budget answers 429 + Retry-After (ApiError code RATE_LIMITED) and writes one RATE_LIMITED audit row
+    # per client per window. enabled=false is the emergency off switch (ROLLBACK.md); nothing else changes then.
+    enabled: ${BLOCKEVIDENCE_RATE_LIMIT_ENABLED:true}
+    window: ${BLOCKEVIDENCE_RATE_LIMIT_WINDOW:1m}
+    # POST /api/auth/login and POST /api/auth/refresh, each its own bucket, per client IP.
+    auth-requests-per-window: ${BLOCKEVIDENCE_RATE_LIMIT_AUTH:5}
+    # Every other /api/** request, per authenticated user (per client IP when there is no valid token).
+    api-requests-per-window: ${BLOCKEVIDENCE_RATE_LIMIT_API:120}
+    # Same variable as server.tomcat.remoteip.internal-proxies above, so the limiter and the RemoteIpValve agree on
+    # who the proxy is. IPs or CIDRs, comma-separated. X-Forwarded-For is read only when the TCP peer is one of these.
+    trusted-proxies: ${BLOCKEVIDENCE_TRUSTED_PROXIES:}
   cors:
     # Frontend integration: the frontend/ Next.js dev server's origin. A comma-separated env value
     # binds to a list (Spring relaxed binding). Never "*" - see SecurityConfig's corsConfigurationSource.
@@ -99,12 +112,18 @@ blockevidence:
 
 # K2: springdoc-openapi generates the spec from the controller/DTO annotations at runtime - nothing here is
 # hand-maintained content, just where it renders. Swagger UI at /swagger-ui.html (redirects to
-# /swagger-ui/index.html); raw spec at /v3/api-docs. Both are permitted without a token (SecurityConfig) so the
-# documentation itself is browsable without logging in - trying an operation from the UI still needs a real one.
+# /swagger-ui/index.html); raw spec at /v3/api-docs. When enabled, both are permitted without a token
+# (SecurityConfig) - trying an operation from the UI still needs a real one.
+# Live audit 2026-12-20 (DECISIONS D-106): OFF unless BLOCKEVIDENCE_API_DOCS_ENABLED=true. application-dev.yml turns it
+# on by default for local work; docker-compose.prod.yml pins it to false, because the public server also runs the dev
+# profile (DevUserSeeder is the only source of users) and would otherwise publish the full API map. Disabled means
+# springdoc registers no handler at all: both paths answer 404.
 springdoc:
+  api-docs:
+    enabled: ${BLOCKEVIDENCE_API_DOCS_ENABLED:false}
+    path: /v3/api-docs
   swagger-ui:
+    enabled: ${BLOCKEVIDENCE_API_DOCS_ENABLED:false}
     operationsSorter: method
     tagsSorter: alpha
     path: /swagger-ui.html
-  api-docs:
-    path: /v3/api-docs

@@ -59,6 +59,7 @@ class EvidenceServiceRetryTest {
     final CaseEvidenceLinkRepository caseLinks = mock(CaseEvidenceLinkRepository.class);
     final CaseMemberRepository caseMembers = mock(CaseMemberRepository.class);
     final NotificationService notifications = mock(NotificationService.class);
+    final com.blockevidence.backend.repository.UserRepository users = mock(com.blockevidence.backend.repository.UserRepository.class);
     final com.blockevidence.backend.crypto.UserKeyService userKeys = FakeContentKeys.userKeyService(clock);
     final com.blockevidence.backend.crypto.ContentKeyService contentKeys = FakeContentKeys.contentKeyService(userKeys, clock);
 
@@ -75,7 +76,7 @@ class EvidenceServiceRetryTest {
         lenient().when(caseMembers.findByCaseIdOrderByAddedAtAsc(any())).thenReturn(List.of());
 
         service = new EvidenceService(ledger, ipfs, new VerificationService(ipfs, clock), JsonMapper.builder().build(),
-                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, clock);
+                new UploadProperties(List.of("text/plain")), cases, caseLinks, caseMembers, notifications, contentKeys, users, clock);
     }
 
     RegisterEvidenceRequest physicalRequest() {
