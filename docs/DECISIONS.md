@@ -1510,3 +1510,11 @@ Found by the §13.4 re-run; owner answers in §11.3:
 - Exempting suspension from the guards: it brings back the deadlocks.
 
 The final check (§13.5) has no failing rows, and the design is final.
+
+## D-125 — Identity backups encrypted with `age`, off until recipients are set (IMP-003) (2026-12-22)
+
+`deploy/backup-identities.sh` encrypts the finished archive to every key in `BACKUP_AGE_RECIPIENTS` (at least two, so one
+lost key does not lose the backup); any one private key opens it. New server tool: `age` (apt), needed only when this is
+on; no application dependency. **Rejected:** GPG (keyring and trust setup on the server), a shared passphrase (it would sit
+on the server beside the backup), encryption always on (existing servers would fail until keys exist). **Limit:** the parts
+are unencrypted in a root-only staging folder while the script runs. IMP-001 and IMP-002 from the same patch were not taken.

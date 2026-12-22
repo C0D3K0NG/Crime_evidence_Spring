@@ -193,6 +193,12 @@ compromise the tamper-evidence layer it sits on top of.
 
 <!-- 5 lines per entry: date + did / left / broken / watch out for. -->
 
+## 2026-12-22 — FEATURE: encrypted identity backups (IMP-003, on main, D-125, TEST_CHECKLIST BK)
+- **Did:** applied only the IMP-003 part of `blockevidence-imp-001-002-003.patch`, as separate revertable commits on `main` (not pushed).
+- **Left:** BK.2 and BK.3 with real `age` keys on the server; IMP-001 (retry, ticket reuse, old wallet keys) needs fixes; IMP-002 conflicts with D-118 and needs an owner decision.
+- **Broken:** nothing known.
+- **Watch out for:** encryption is off until `BACKUP_AGE_RECIPIENTS` is set; losing every private key makes the backups unreadable.
+
 ## 2026-12-20 (g) — DESIGN FINAL: role governance (D-118..D-124 ACCEPTED, branch design/role-governance, pushed)
 - **Did:** applied D-124 (3 senior police, ordinary analyst and prosecutor at genesis, succession guard, 12-person production minimum); two-judges-out documented in KNOWN_GAPS E5 and THREAT_MODEL §6; §13.5 final run has no failing rows.
 - **Left:** Phase 1 (additive chaincode, Go tests for every §13 row), only when the owner says so.
