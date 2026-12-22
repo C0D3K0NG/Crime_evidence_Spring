@@ -833,6 +833,11 @@ $ sudo deploy/fabric-up.sh --check 5
 These steps follow from what the backup contains, but have **not been run end to end**. Do them together with
 someone who can debug Fabric, on a fresh instance set up through step 3's `vm-setup.sh` (and NOT `fabric-up.sh`).
 
+If the archive ends in `.tar.age` (encrypted, IMP-003), any one key holder unpacks it with their private key in
+place of the `tar -xf` line below: `mkdir ~/restore && age -d -i key.txt <archive>.tar.age | tar -xf - -C ~/restore`.
+To have backups encrypted: install `age` on the server, have two or more people each run `age-keygen -o key.txt`,
+and put their **public** keys in `.env` as `BACKUP_AGE_RECIPIENTS="age1... age1..."`. Private keys never go on the server.
+
 ```bash
 $ mkdir ~/restore && tar -xf ~/blockevidence-<timestamp>-full.tar -C ~/restore && cat ~/restore/MANIFEST.txt
 $ sudo tar -xzf ~/restore/identities.tar.gz -C /opt/blockevidence
