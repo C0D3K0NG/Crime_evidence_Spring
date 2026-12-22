@@ -1,5 +1,15 @@
 # Rollback
 
+## Encrypted identity backups (IMP-003), written 2026-12-22 BEFORE the change
+
+- **Revert target:** `7dd6b9d` (`main` before this change). Committed directly on `main` by owner decision.
+- **Undo:** `git log --oneline 7dd6b9d..main` lists the commits; `git revert <commit>` the one titled "Encrypt identity
+  backups". No history is rewritten.
+- **Switch off without a revert:** remove `BACKUP_AGE_RECIPIENTS` from the server's `.env`; backups are plain `.tar` again.
+- **Files:** `deploy/backup-identities.sh`, `deploy/README.md`, `.env.example`. No application code, migration or ledger change.
+- **Cannot be undone by a revert:** a `.tar.age` already made still needs one of its private keys. Keep the keys.
+- **Re-check after a rollback:** `sudo deploy/backup-identities.sh` exits 0 and writes a `.tar`.
+
 ## Role governance Phase 0 (design only), 2026-12-20
 
 Docs only, no code or ledger changes, so this is not a risky edit. Rollback: delete branch `design/role-governance`. Each
