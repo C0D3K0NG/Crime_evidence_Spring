@@ -1,0 +1,54 @@
+{
+ "mode": "writes",
+ "case": "PERF-7b7ed1c6",
+ "load": [
+  {
+   "clients": 10,
+   "seconds": 10.1,
+   "per_second": 39.8,
+   "errors": 0,
+   "first_error": null,
+   "ms": {
+    "n": 400,
+    "min": 168.8,
+    "median": 248.1,
+    "p95": 310.3,
+    "max": 365.9
+   },
+   "blocks": 40,
+   "tx_per_block": 10.0
+  },
+  {
+   "clients": 25,
+   "seconds": 12.1,
+   "per_second": 41.0,
+   "errors": 0,
+   "first_error": null,
+   "ms": {
+    "n": 495,
+    "min": 275.7,
+    "median": 490.4,
+    "p95": 748.8,
+    "max": 2302.6
+   },
+   "blocks": 50,
+   "tx_per_block": 9.9
+  },
+  {
+   "clients": 50,
+   "seconds": 12.5,
+   "per_second": 42.3,
+   "errors": 0,
+   "first_error": null,
+   "ms": {
+    "n": 527,
+    "min": 575.6,
+    "median": 949.1,
+    "p95": 1552.8,
+    "max": 2849.6
+   },
+   "blocks": 53,
+   "tx_per_block": 9.9
+  }
+ ]
+}

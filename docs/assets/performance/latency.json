@@ -1,0 +1,130 @@
+{
+ "mode": "latency",
+ "case": "PERF-0ba93ea7",
+ "check": {
+  "verify": {
+   "evidenceId": "EV-c8c8f389-27f3-4f41-a206-c97cd04cd0af",
+   "status": "VERIFIED",
+   "ledgerVersion": 1,
+   "checkedAt": "2026-12-22T16:30:22.813994Z",
+   "file": {
+    "cid": "bafybeibrwyt3te4opkbjp2272hgxmwvw6gbpleyiibwdqerqkdci4birfy",
+    "expectedSha256": "30ab3bb72a9b97c5d719c86fe3a5b17dd1ad81b0fba49986c87b3d686f38fba0",
+    "actualSha256": "30ab3bb72a9b97c5d719c86fe3a5b17dd1ad81b0fba49986c87b3d686f38fba0",
+    "result": "VERIFIED"
+   },
+   "metadata": {
+    "cid": "bafkreicn3r34o2qbcofxi33nxhzuotiyvahh73a7g4ygwarjzqbrro46xm",
+    "expectedSha256": "4ddc77c76a01138b746f6db9f3474d18a80e7fec1f37306b0229cc0318bb9ebb",
+    "actualSha256": "4ddc77c76a01138b746f6db9f3474d18a80e7fec1f37306b0229cc0318bb9ebb",
+    "result": "VERIFIED"
+   }
+  },
+  "history_actions": [
+   "CREATED",
+   "TRANSFER_INITIATED",
+   "TRANSFER_ACCEPTED",
+   "STATUS_CHANGED"
+  ]
+ },
+ "latency_ms": {
+  "Register (no file)": {
+   "n": 10,
+   "min": 2057.8,
+   "median": 2067.6,
+   "p95": 2116.2,
+   "max": 2116.2
+  },
+  "Register (1 MB file)": {
+   "n": 10,
+   "min": 2098.3,
+   "median": 2111.1,
+   "p95": 2130.9,
+   "max": 2130.9
+  },
+  "Register (10 MB file)": {
+   "n": 10,
+   "min": 2201.3,
+   "median": 2260.4,
+   "p95": 2314.0,
+   "max": 2314.0
+  },
+  "Start transfer": {
+   "n": 10,
+   "min": 2035.4,
+   "median": 2049.8,
+   "p95": 2065.4,
+   "max": 2065.4
+  },
+  "Accept transfer": {
+   "n": 10,
+   "min": 2035.7,
+   "median": 2046.8,
+   "p95": 2064.3,
+   "max": 2064.3
+  },
+  "Change status": {
+   "n": 10,
+   "min": 2036.7,
+   "median": 2044.4,
+   "p95": 2051.6,
+   "max": 2051.6
+  },
+  "View evidence": {
+   "n": 40,
+   "min": 16.3,
+   "median": 19.3,
+   "p95": 28.1,
+   "max": 35.1
+  },
+  "Ledger history (4 versions)": {
+   "n": 40,
+   "min": 8.9,
+   "median": 10.8,
+   "p95": 13.8,
+   "max": 15.6
+  },
+  "Verify (1 MB file)": {
+   "n": 40,
+   "min": 19.3,
+   "median": 26.6,
+   "p95": 37.0,
+   "max": 42.6
+  },
+  "Verify (10 MB file)": {
+   "n": 40,
+   "min": 74.6,
+   "median": 90.5,
+   "p95": 128.5,
+   "max": 175.2
+  },
+  "Download (1 MB file)": {
+   "n": 40,
+   "min": 29.9,
+   "median": 35.4,
+   "p95": 45.2,
+   "max": 138.6
+  },
+  "Download (10 MB file)": {
+   "n": 40,
+   "min": 144.1,
+   "median": 178.4,
+   "p95": 225.9,
+   "max": 243.2
+  },
+  "Custody report PDF": {
+   "n": 40,
+   "min": 15.0,
+   "median": 23.5,
+   "p95": 60.8,
+   "max": 66.2
+  },
+  "Search": {
+   "n": 40,
+   "min": 21.7,
+   "median": 25.8,
+   "p95": 48.8,
+   "max": 95.0
+  }
+ }
+}
