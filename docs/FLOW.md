@@ -52,7 +52,7 @@ operator (sudo, over SSH to api.blockevidence.me): vm-setup.sh (once; daemon.jso
   live state of stages 1..N-1, read-only) then stages N..8 only; --check N: verify_through N, exit] (once: network.sh up createChannel -ca -> CA override
   if needed -> deploy_cc.sh evidence 1.3 seq 1 -> bootstrap_registrar.sh -> copy tls/service into /opt/blockevidence/
   fabric -> compose up postgres ipfs backend -> users seeded -> enroll_users.sh -> ADMIN health) -> smoke-ledger-write.sh
-  -> backup-identities.sh (BACKUP_AGE_RECIPIENTS set: tar | age -> .tar.age, D-125); later update.sh / chaincode-upgrade.sh (deploy_cc.sh with VER/SEQ+1) / reset-all.sh
+  -> backup-identities.sh; later update.sh / chaincode-upgrade.sh (deploy_cc.sh with VER/SEQ+1) / reset-all.sh
   (full backup -> compose down + delete postgres/ipfs volumes -> network.sh down -> fabric-up.sh)
 ```
 ```

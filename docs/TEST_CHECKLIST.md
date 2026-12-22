@@ -3234,11 +3234,3 @@ Phase 0, design only, 2026-12-20:
       any action; one judge suspended leaves the court able to act; 3 production failures recorded as D-124
 - [x] **RG.0.9** (owner) answered §11.3; D-124 ACCEPTED 2026-12-20
 - [x] **RG.0.10** §13.5 final run: no failing rows against the DEMO seed or the 12-person production minimum
-
-## BK. Encrypted identity backups (IMP-003)
-
-- [x] **BK.1** script logic with a stand-in for `age`: 6 cases, results in `docs/features/encrypted-backups.md`
-- [ ] **BK.2** (owner, on the server) with two real keys set, `sudo deploy/backup-identities.sh` exits 0 and writes a
-      `.tar.age` with mode 0600
-- [ ] **BK.3** (owner, off the server) `age -d -i key.txt <archive>.tar.age | tar -tf -` lists the contents with EACH key.
-      Do this before relying on encrypted backups
