@@ -1,7 +1,7 @@
 # Performance measurement
 
-**Scope:** close the "no figures of our own" gap (KNOWN_GAPS A, RELATED_WORK). No application code changed. Scripts and
-instructions: `scripts/perf/`. Raw results: `docs/assets/performance/`.
+**Scope:** give the project its own performance figures. No application code changed. Measured with a small Python script that
+calls the real REST API on a temporary Fabric network.
 
 ## Setup (2026-12-22)
 
