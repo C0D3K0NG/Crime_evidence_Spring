@@ -25,17 +25,6 @@ full=0; no_db=0
 for a in "$@"; do
   case $a in --full) full=1 ;; --no-db) no_db=1 ;; *) die "unknown option $a (use --full)" ;; esac
 done
-# IMP-003: BACKUP_AGE_RECIPIENTS in .env holds two or more age public keys (age1...), separated by spaces. When it is
-# set, the finished archive is encrypted to all of them and any ONE private key opens it. Empty = off (plain .tar).
-read -r -a recipients <<< "$(env_get BACKUP_AGE_RECIPIENTS)"
-age_args=()
-if (( ${#recipients[@]} > 0 )); then
-  (( $(printf '%s\n' "${recipients[@]}" | sort -u | wc -l) >= 2 )) || die "BACKUP_AGE_RECIPIENTS needs at least two different keys"
-  command -v age >/dev/null || die "age is not installed (sudo apt-get install -y age)"
-  for r in "${recipients[@]}"; do age_args+=(-r "$r"); done
-  # Fail on a mistyped key now, before --full stops anything.
-  age "${age_args[@]}" </dev/null >/dev/null || die "BACKUP_AGE_RECIPIENTS holds an invalid key"
-fi
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 name=blockevidence-$ts
 if (( full )); then name=$name-full; fi
@@ -117,20 +106,14 @@ fi
 
 stage "packing"
 ( cd "$staging" && sha256sum -- *.gz postgres.dump 2>/dev/null ) >> "$staging/MANIFEST.txt" || true
-if (( ${#age_args[@]} > 0 )); then
-  out=$BE_BACKUP_DIR/$name.tar.age
-  # Piped straight into age: the combined archive is never on disk unencrypted.
-  ( umask 077; tar -C "$staging" -cf - . | age "${age_args[@]}" -o "$out" )
-else
-  out=$BE_BACKUP_DIR/$name.tar
-  tar -C "$staging" -cf "$out" .
-fi
+out=$BE_BACKUP_DIR/$name.tar
+tar -C "$staging" -cf "$out" .
 chown "$BE_ADMIN_USER:$BE_ADMIN_USER" "$out"; chmod 600 "$out"
 info "$out  ($(du -h "$out" | cut -f1), sha256 $(sha256sum "$out" | cut -c1-16)...)"
-info "contents: $(ls -A "$staging" | tr '\n' ' ')"
+info "contents: $(tar -tf "$out" | grep -v '^\./$' | tr '\n' ' ')"
 
 stage "copy it to your laptop NOW (Windows PowerShell, from the folder holding your key)"
 host=$(env_get BLOCKEVIDENCE_PUBLIC_HOST)
 info "scp -i .\\blockevidence-key.pem ${BE_ADMIN_USER}@${host}:$out ."
 info "It contains every secret of this deployment (master key, Cloudflare API token, CA keys): keep it private."
-info "Backups on this VM: $(find "$BE_BACKUP_DIR" -name 'blockevidence-*.tar*' | wc -l) file(s), $(du -sh "$BE_BACKUP_DIR" | cut -f1); disk: $(df -h / | awk 'NR==2{print $4 " free of " $2}')"
+info "Backups on this VM: $(find "$BE_BACKUP_DIR" -name 'blockevidence-*.tar' | wc -l) file(s), $(du -sh "$BE_BACKUP_DIR" | cut -f1); disk: $(df -h / | awk 'NR==2{print $4 " free of " $2}')"
